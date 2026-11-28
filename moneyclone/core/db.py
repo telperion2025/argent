@@ -14,7 +14,7 @@ PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS accounts (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     name        TEXT NOT NULL UNIQUE,
-    type        TEXT NOT NULL CHECK (type IN ('checking', 'savings', 'credit')),
+    type        TEXT NOT NULL CHECK (type IN ('checking', 'savings', 'credit', 'investment')),
     start_balance_cents INTEGER NOT NULL DEFAULT 0,  -- opening balance
     notes       TEXT DEFAULT '',
     archived    INTEGER NOT NULL DEFAULT 0,
@@ -47,6 +47,9 @@ CREATE TABLE IF NOT EXISTS transactions (
     category_id     INTEGER REFERENCES categories(id),
     transfer_account_id INTEGER REFERENCES accounts(id),  -- if set, this is one leg of a transfer
     transfer_pair_id INTEGER REFERENCES transactions(id), -- other leg of a transfer
+    security_id   INTEGER,                                 -- set for investment transactions
+    units         REAL,                                    -- units bought (positive) / sold (negative)
+    tx_kind       TEXT CHECK (tx_kind IN ('buy', 'sell', 'dividend') OR tx_kind IS NULL),
     created_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -63,6 +66,19 @@ CREATE TABLE IF NOT EXISTS budgets (
     month        TEXT NOT NULL,                -- 'YYYY-MM'
     amount_cents INTEGER NOT NULL,
     PRIMARY KEY (category_id, month)
+);
+
+CREATE TABLE IF NOT EXISTS securities (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    symbol      TEXT NOT NULL UNIQUE,
+    name        TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS prices (
+    security_id INTEGER NOT NULL REFERENCES securities(id) ON DELETE CASCADE,
+    date        TEXT NOT NULL,
+    price_cents INTEGER NOT NULL,
+    PRIMARY KEY (security_id, date)
 );
 
 CREATE INDEX IF NOT EXISTS idx_tx_account_date ON transactions(account_id, date, id);
@@ -100,8 +116,46 @@ def connect(db_path: str | Path) -> sqlite3.Connection:
     conn = sqlite3.connect(str(db_path))
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
+    _migrate(conn)
     _seed_categories(conn)
     return conn
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Upgrade databases created by earlier versions of the app."""
+    # transactions: investment columns (V0.5)
+    tx_cols = {r["name"] for r in conn.execute("PRAGMA table_info(transactions)")}
+    for col_sql in (
+        "security_id INTEGER",
+        "units REAL",
+        "tx_kind TEXT",
+    ):
+        col = col_sql.split()[0]
+        if col not in tx_cols:
+            conn.execute(f"ALTER TABLE transactions ADD COLUMN {col_sql}")
+    # accounts: allow 'investment' type (V0.5). The CHECK lives in the table
+    # definition, so the table must be rebuilt to widen it.
+    sql = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='accounts'"
+    ).fetchone()
+    if sql and "'investment'" not in (sql["sql"] or ""):
+        conn.execute("PRAGMA foreign_keys = OFF")
+        conn.executescript("""
+            CREATE TABLE accounts_new (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                name        TEXT NOT NULL UNIQUE,
+                type        TEXT NOT NULL CHECK (type IN ('checking', 'savings', 'credit', 'investment')),
+                start_balance_cents INTEGER NOT NULL DEFAULT 0,
+                notes       TEXT DEFAULT '',
+                archived    INTEGER NOT NULL DEFAULT 0,
+                created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            INSERT INTO accounts_new SELECT * FROM accounts;
+            DROP TABLE accounts;
+            ALTER TABLE accounts_new RENAME TO accounts;
+        """)
+        conn.execute("PRAGMA foreign_keys = ON")
+    conn.commit()
 
 
 def _seed_categories(conn: sqlite3.Connection) -> None:

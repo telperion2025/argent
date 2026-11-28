@@ -1,0 +1,194 @@
+"""Investment operations: securities, prices, holdings with average cost basis,
+portfolio valuation and price history."""
+
+from __future__ import annotations
+
+import sqlite3
+from typing import Optional
+
+
+class Investments:
+    def __init__(self, conn: sqlite3.Connection):
+        self.conn = conn
+
+    # ---- Securities --------------------------------------------------------
+
+    def add_security(self, symbol: str, name: str = "") -> int:
+        symbol = symbol.strip().upper()
+        row = self.conn.execute(
+            "SELECT id FROM securities WHERE symbol = ?", (symbol,)
+        ).fetchone()
+        if row:
+            return row["id"]
+        cur = self.conn.execute(
+            "INSERT INTO securities (symbol, name) VALUES (?, ?)",
+            (symbol, name.strip()),
+        )
+        self.conn.commit()
+        return cur.lastrowid
+
+    def securities(self) -> list[sqlite3.Row]:
+        return self.conn.execute(
+            "SELECT * FROM securities ORDER BY symbol"
+        ).fetchall()
+
+    # ---- Prices -------------------------------------------------------------
+
+    def record_price(self, security_id: int, date_iso: str, price_cents: int) -> None:
+        self.conn.execute(
+            """INSERT INTO prices (security_id, date, price_cents)
+               VALUES (?, ?, ?)
+               ON CONFLICT (security_id, date)
+               DO UPDATE SET price_cents = excluded.price_cents""",
+            (security_id, date_iso, price_cents),
+        )
+        self.conn.commit()
+
+    def latest_price(self, security_id: int) -> Optional[int]:
+        row = self.conn.execute(
+            "SELECT price_cents FROM prices WHERE security_id = ? "
+            "ORDER BY date DESC LIMIT 1",
+            (security_id,),
+        ).fetchone()
+        return row["price_cents"] if row else None
+
+    def price_history(self, security_id: int, limit: int = 90) -> list[sqlite3.Row]:
+        return self.conn.execute(
+            "SELECT date, price_cents FROM prices WHERE security_id = ? "
+            "ORDER BY date DESC LIMIT ?",
+            (security_id, limit),
+        ).fetchall()
+
+    def import_prices_csv(self, text: str) -> dict:
+        """CSV columns: symbol,date,price (date optional, defaults to today).
+        Prices in any of the importer's money formats."""
+        from .importers import _money_to_cents, _parse_date
+        import datetime
+        today = datetime.date.today().isoformat()
+
+        def _is_date(s: str) -> bool:
+            try:
+                _parse_date(s)
+                return True
+            except Exception:
+                return False
+
+        updated = 0
+        for i, line in enumerate(l for l in text.splitlines() if l.strip()):
+            parts = [p.strip() for p in line.split(",")]
+            if len(parts) < 2:
+                raise ValueError(f"Price row {i + 1}: expected symbol,price[,date]")
+            symbol = parts[0].upper()
+            if _is_date(parts[1]):
+                # symbol,date,price order
+                date_txt, price_txt = parts[1], parts[2]
+            else:
+                # symbol,price,date order (date optional)
+                price_txt = parts[1]
+                date_txt = parts[2] if len(parts) > 2 else ""
+            price = _money_to_cents(price_txt)
+            date_iso = _parse_date(date_txt) if date_txt else today
+            sec_id = self.add_security(symbol)
+            self.record_price(sec_id, date_iso, price)
+            updated += 1
+        return {"updated": updated}
+
+    # ---- Transactions ---------------------------------------------------------
+
+    def buy(self, account_id: int, security_id: int, date_iso: str,
+            units: float, price_cents_per_unit: int, fee_cents: int = 0,
+            memo: str = "") -> int:
+        """Record a buy: cash out = units*price + fee (amount_cents negative)."""
+        total = int(round(units * price_cents_per_unit)) + fee_cents
+        return self._invest_tx(account_id, security_id, date_iso, abs(units),
+                               "buy", -total, memo)
+
+    def sell(self, account_id: int, security_id: int, date_iso: str,
+             units: float, price_cents_per_unit: int, fee_cents: int = 0,
+             memo: str = "") -> int:
+        total = int(round(units * price_cents_per_unit)) - fee_cents
+        return self._invest_tx(account_id, security_id, date_iso, -abs(units),
+                               "sell", total, memo)
+
+    def dividend(self, account_id: int, security_id: int, date_iso: str,
+                 amount_cents: int, memo: str = "") -> int:
+        return self._invest_tx(account_id, security_id, date_iso, 0.0,
+                                "dividend", abs(amount_cents), memo)
+
+    def _invest_tx(self, account_id, security_id, date_iso, units, kind,
+                   amount_cents, memo) -> int:
+        cur = self.conn.execute(
+            """INSERT INTO transactions
+               (account_id, date, payee_text, memo, status, amount_cents,
+                security_id, units, tx_kind)
+               VALUES (?, ?, '', ?, 'c', ?, ?, ?, ?)""",
+            (account_id, date_iso, memo, amount_cents, security_id, units, kind),
+        )
+        self.conn.commit()
+        return cur.lastrowid
+
+    # ---- Holdings -------------------------------------------------------------
+
+    def holdings(self, account_id: Optional[int] = None) -> list[dict]:
+        """Open positions with average cost basis, market value and gain/loss."""
+        sql = """SELECT t.security_id, s.symbol, s.name, t.date, t.units,
+                        t.tx_kind, t.amount_cents
+                 FROM transactions t
+                 JOIN securities s ON t.security_id = s.id
+                 WHERE t.security_id IS NOT NULL"""
+        params: tuple = ()
+        if account_id is not None:
+            sql += " AND t.account_id = ?"
+            params = (account_id,)
+        sql += " ORDER BY t.date, t.id"
+        positions: dict[int, dict] = {}
+        for row in self.conn.execute(sql, params):
+            p = positions.setdefault(row["security_id"], {
+                "security_id": row["security_id"],
+                "symbol": row["symbol"],
+                "name": row["name"],
+                "units": 0.0,
+                "cost": 0,          # total cost basis in cents
+                "realized": 0,      # realized gain/loss in cents
+                "income": 0,        # dividends in cents
+            })
+            kind, units, amount = row["tx_kind"], row["units"] or 0.0, row["amount_cents"]
+            if kind == "buy":
+                p["units"] += units
+                p["cost"] += -amount
+            elif kind == "sell":
+                units_sold = abs(units)
+                if p["units"] > 0:
+                    avg = p["cost"] / p["units"]
+                    sold_cost = avg * units_sold
+                    p["cost"] -= sold_cost
+                    p["realized"] += amount - sold_cost  # proceeds minus allocated cost
+                p["units"] -= units_sold
+            elif kind == "dividend":
+                p["income"] += amount
+        out = []
+        for p in positions.values():
+            if abs(p["units"]) < 1e-9 and p["realized"] == 0 and p["income"] == 0:
+                continue
+            price = self.latest_price(p["security_id"])
+            mv = int(round(p["units"] * price)) if price is not None else None
+            p["last_price"] = price
+            p["market_value"] = mv
+            p["unrealized"] = (mv - p["cost"]) if (mv is not None and p["units"] > 0) else 0
+            out.append(p)
+        out.sort(key=lambda x: x["symbol"])
+        return out
+
+    def portfolio_total(self, account_id: Optional[int] = None) -> dict:
+        mv = cost = unrealized = realized = income = 0
+        priced = False
+        for h in self.holdings(account_id):
+            if h["market_value"] is not None:
+                mv += h["market_value"]
+                priced = True
+            cost += h["cost"]
+            unrealized += h["unrealized"]
+            realized += h["realized"]
+            income += h["income"]
+        return {"market_value": mv, "cost": cost, "unrealized": unrealized,
+                "realized": realized, "income": income, "priced": priced}

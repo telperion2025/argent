@@ -1,8 +1,8 @@
-# Money Clone — V0.4 (Import)
+# Money Clone — V0.5 (Investing)
 
 A Python clone of Microsoft Money Plus Sunset for macOS.
 
-## What V0.4 does
+## What V0.5 does
 - Accounts: checking, savings, credit card (create/delete, opening balances)
 - Transaction register with running balance (Money-style Deposit/Withdrawal columns)
 - Two-level categories (Income/Expenses, seeded with common defaults)
@@ -25,6 +25,14 @@ A Python clone of Microsoft Money Plus Sunset for macOS.
   - duplicate detection (same date/payee/amount skipped on re-import)
   - tolerant money parsing: `-1,234.56`, `34,50`, `R 1 500,25`, `+12.5`
   - cleared status on imported transactions
+- Investing (Investing → Portfolio…):
+  - investment accounts alongside banking accounts
+  - buy / sell / dividend recording with fees; cash impact reflected in the register
+  - holdings with average cost basis, market value, unrealized and realized
+    gain/loss, and dividend totals
+  - price update: single manual price or a prices CSV (symbol,date,price)
+  - price history chart per security
+  - automatic database migration from V0.4 files (new columns + account type)
 
 ## Run it (macOS)
 
@@ -52,6 +60,8 @@ moneyclone/
   ui/reports_window.py  reports window with QtCharts visualisations
   core/importers.py     QIF / OFX / CSV parsers
   ui/import_dialog.py   import dialog with preview and CSV column mapping
+  core/investments.py   securities, prices, holdings with avg cost basis
+  ui/portfolio_window.py portfolio window: holdings, trades, price history
 ```
 
 ## Roadmap import: QIF, OFX, CSV with column mapping
