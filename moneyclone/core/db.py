@@ -1,0 +1,118 @@
+"""Database layer: schema creation and connection management.
+
+Money is stored as integer cents in SQLite to avoid floating-point errors.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+SCHEMA = """
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS accounts (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL UNIQUE,
+    type        TEXT NOT NULL CHECK (type IN ('checking', 'savings', 'credit')),
+    start_balance_cents INTEGER NOT NULL DEFAULT 0,  -- opening balance
+    notes       TEXT DEFAULT '',
+    archived    INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS categories (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL,
+    parent_id   INTEGER REFERENCES categories(id),
+    income      INTEGER NOT NULL DEFAULT 0,   -- 1 = income category
+    UNIQUE (name, parent_id)
+);
+
+CREATE TABLE IF NOT EXISTS payees (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL UNIQUE,
+    last_category_id INTEGER REFERENCES categories(id)
+);
+
+CREATE TABLE IF NOT EXISTS transactions (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id      INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    date            TEXT NOT NULL,               -- ISO 'YYYY-MM-DD'
+    payee_id        INTEGER REFERENCES payees(id),
+    payee_text      TEXT NOT NULL DEFAULT '',    -- free text if no payee record
+    memo            TEXT DEFAULT '',
+    status          TEXT NOT NULL DEFAULT 'n' CHECK (status IN ('n', 'c', 'r')),  -- none/cleared/reconciled
+    amount_cents    INTEGER NOT NULL,            -- signed: + deposit, - withdrawal
+    category_id     INTEGER REFERENCES categories(id),
+    transfer_account_id INTEGER REFERENCES accounts(id),  -- if set, this is one leg of a transfer
+    transfer_pair_id INTEGER REFERENCES transactions(id), -- other leg of a transfer
+    created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS splits (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    transaction_id  INTEGER NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+    category_id     INTEGER REFERENCES categories(id),
+    memo            TEXT DEFAULT '',
+    amount_cents    INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_tx_account_date ON transactions(account_id, date, id);
+CREATE INDEX IF NOT EXISTS idx_tx_payee ON transactions(payee_id);
+CREATE INDEX IF NOT EXISTS idx_splits_tx ON splits(transaction_id);
+"""
+
+DEFAULT_CATEGORIES = [
+    # (name, parent, income)
+    ("Income", None, 1),
+    ("Salary", "Income", 1),
+    ("Interest Income", "Income", 1),
+    ("Other Income", "Income", 1),
+    ("Expenses", None, 0),
+    ("Food", "Expenses", 0),
+    ("Groceries", "Food", 0),
+    ("Dining Out", "Food", 0),
+    ("Home", "Expenses", 0),
+    ("Utilities", "Home", 0),
+    ("Rent/Mortgage", "Home", 0),
+    ("Insurance", "Home", 0),
+    ("Transport", "Expenses", 0),
+    ("Fuel", "Transport", 0),
+    ("Vehicle", "Transport", 0),
+    ("Health", "Expenses", 0),
+    ("Personal", "Expenses", 0),
+    ("Entertainment", "Expenses", 0),
+    ("Bank Charges", "Expenses", 0),
+    ("Uncategorized", "Expenses", 0),
+]
+
+
+def connect(db_path: str | Path) -> sqlite3.Connection:
+    """Open (creating if needed) the Money file and ensure the schema exists."""
+    conn = sqlite3.connect(str(db_path))
+    conn.row_factory = sqlite3.Row
+    conn.executescript(SCHEMA)
+    _seed_categories(conn)
+    return conn
+
+
+def _seed_categories(conn: sqlite3.Connection) -> None:
+    have = conn.execute("SELECT COUNT(*) AS n FROM categories").fetchone()["n"]
+    if have:
+        return
+    ids: dict[str, int] = {}
+    for name, parent, income in DEFAULT_CATEGORIES:
+        if parent is None:
+            cur = conn.execute(
+                "INSERT INTO categories (name, parent_id, income) VALUES (?, NULL, ?)",
+                (name, income),
+            )
+            ids[name] = cur.lastrowid
+        else:
+            cur = conn.execute(
+                "INSERT INTO categories (name, parent_id, income) VALUES (?, ?, ?)",
+                (name, ids[parent], income),
+            )
+            ids[name] = cur.lastrowid
+    conn.commit()
