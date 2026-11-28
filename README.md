@@ -1,8 +1,8 @@
-# Money Clone — V0.5 (Investing)
+# Money Clone — V0.6 (Loans) — full roadmap complete
 
 A Python clone of Microsoft Money Plus Sunset for macOS.
 
-## What V0.5 does
+## What V0.6 does
 - Accounts: checking, savings, credit card (create/delete, opening balances)
 - Transaction register with running balance (Money-style Deposit/Withdrawal columns)
 - Two-level categories (Income/Expenses, seeded with common defaults)
@@ -33,6 +33,15 @@ A Python clone of Microsoft Money Plus Sunset for macOS.
   - price update: single manual price or a prices CSV (symbol,date,price)
   - price history chart per security
   - automatic database migration from V0.4 files (new columns + account type)
+- Loans (Loans → Loans…):
+  - loan creation: principal, annual rate, term, first payment date
+  - remaining amortization schedule: payment, interest/principal split,
+    running balance
+  - payment recording with interest-first split; extra toward principal
+    shortens the loan
+  - payments post to a linked account as withdrawals (or track standalone)
+  - summary: balance, monthly payment, payments made/remaining,
+    interest paid and still to come
 
 ## Run it (macOS)
 
@@ -62,6 +71,8 @@ moneyclone/
   ui/import_dialog.py   import dialog with preview and CSV column mapping
   core/investments.py   securities, prices, holdings with avg cost basis
   ui/portfolio_window.py portfolio window: holdings, trades, price history
+  core/loans.py         amortization, payment recording and posting
+  ui/loans_window.py    loans window: list, schedule, payment recording
 ```
 
 ## Roadmap import: QIF, OFX, CSV with column mapping

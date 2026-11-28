@@ -22,6 +22,7 @@ from .categories_dialog import CategoriesDialog
 from .reports_window import ReportsWindow
 from .import_dialog import ImportDialog
 from .portfolio_window import PortfolioWindow
+from .loans_window import LoansWindow
 
 ACCOUNT_TYPE_LABELS = {"checking": "Checking", "savings": "Savings", "credit": "Credit Card", "investment": "Investment"}
 
@@ -86,6 +87,10 @@ class MainWindow(QMainWindow):
         invest_menu = self.menuBar().addMenu("&Investing")
         act_portfolio = invest_menu.addAction("Portfolio…")
         act_portfolio.triggered.connect(self.show_portfolio)
+
+        loans_menu = self.menuBar().addMenu("&Loans")
+        act_loans = loans_menu.addAction("Loans…")
+        act_loans.triggered.connect(self.show_loans)
 
         reports_menu = self.menuBar().addMenu("&Reports")
         act_reports = reports_menu.addAction("Reports…")
@@ -216,6 +221,11 @@ class MainWindow(QMainWindow):
         self.payee_edit.clear()
         self.amount_edit.clear()
         self._on_account_selected()
+        self._reload_accounts()
+
+    def show_loans(self):
+        dlg = LoansWindow(self.repo, self)
+        dlg.exec()
         self._reload_accounts()
 
     def show_portfolio(self):

@@ -1,0 +1,160 @@
+"""Loan operations: amortization schedules, payment recording and posting."""
+
+from __future__ import annotations
+
+import math
+import sqlite3
+from datetime import date
+from typing import Optional
+
+
+def monthly_payment(principal_cents: int, annual_rate: float,
+                    term_months: int) -> int:
+    """Standard amortizing monthly payment (integer cents)."""
+    if term_months <= 0:
+        raise ValueError("term must be positive")
+    if principal_cents <= 0:
+        raise ValueError("principal must be positive")
+    if annual_rate <= 0:
+        return math.ceil(principal_cents / term_months)
+    r = annual_rate / 12.0
+    p = principal_cents * r / (1 - (1 + r) ** -term_months)
+    return int(round(p))
+
+
+def _add_months(d: date, n: int) -> date:
+    y, m = d.year, d.month - 1 + n
+    y += m // 12
+    m = m % 12 + 1
+    day = min(d.day, [31, 29 if (y % 4 == 0 and (y % 100 != 0 or y % 400 == 0)) else 28,
+                      31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1])
+    return date(y, m, day)
+
+
+class Loans:
+    def __init__(self, conn: sqlite3.Connection):
+        self.conn = conn
+
+    # ---- Loans --------------------------------------------------------------
+
+    def add_loan(self, name: str, principal_cents: int, annual_rate: float,
+                 term_months: int, start_date: str,
+                 account_id: Optional[int] = None) -> int:
+        cur = self.conn.execute(
+            """INSERT INTO loans (name, principal_cents, annual_rate,
+               term_months, start_date, account_id)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (name.strip(), principal_cents, annual_rate, term_months,
+             start_date, account_id),
+        )
+        self.conn.commit()
+        return cur.lastrowid
+
+    def loans(self) -> list[sqlite3.Row]:
+        return self.conn.execute("SELECT * FROM loans ORDER BY name").fetchall()
+
+    def payments(self, loan_id: int) -> list[sqlite3.Row]:
+        return self.conn.execute(
+            "SELECT * FROM loan_payments WHERE loan_id = ? ORDER BY number",
+            (loan_id,),
+        ).fetchall()
+
+    # ---- Balance --------------------------------------------------------------
+
+    def balance(self, loan_id: int) -> int:
+        row = self.conn.execute(
+            "SELECT principal_cents FROM loans WHERE id = ?", (loan_id,)
+        ).fetchone()
+        paid = self.conn.execute(
+            "SELECT COALESCE(SUM(principal_cents), 0) AS s "
+            "FROM loan_payments WHERE loan_id = ?",
+            (loan_id,),
+        ).fetchone()
+        return row["principal_cents"] - paid["s"]
+
+    # ---- Amortization ------------------------------------------------------------
+
+    def schedule(self, loan_id: int, from_payment: Optional[int] = None) -> list[dict]:
+        """Remaining amortization schedule: one row per upcoming payment with
+        interest/principal split and remaining balance. Extra principal paid
+        earlier shortens the schedule (same payment, term shrinks)."""
+        loan = self.conn.execute(
+            "SELECT * FROM loans WHERE id = ?", (loan_id,)
+        ).fetchone()
+        if loan is None:
+            raise ValueError("loan not found")
+        balance = self.balance(loan_id)
+        r = loan["annual_rate"] / 12.0
+        pmt = monthly_payment(loan["principal_cents"], loan["annual_rate"],
+                              loan["term_months"])
+        start = date.fromisoformat(loan["start_date"])
+        made = self.conn.execute(
+            "SELECT COUNT(*) AS n FROM loan_payments WHERE loan_id = ?",
+            (loan_id,),
+        ).fetchone()["n"]
+        rows = []
+        number = made + 1
+        while balance > 0:
+            interest = int(balance * r)
+            principal = min(pmt - interest, balance)
+            if principal <= 0:  # rate too high for payment; guard against infinite loop
+                break
+            due = _add_months(start, made + len(rows))
+            rows.append({
+                "number": number,
+                "date": due.isoformat(),
+                "payment": pmt,
+                "interest": interest,
+                "principal": principal,
+                "balance": balance - principal,
+            })
+            balance -= principal
+            number += 1
+            if len(rows) > 1200:  # safety
+                break
+        return rows
+
+    # ---- Payments ------------------------------------------------------------
+
+    def record_payment(self, loan_id: int, date_iso: str, amount_cents: int,
+                       extra_principal_cents: int = 0) -> int:
+        """Record a loan payment. Interest is computed on the current balance;
+        extra principal shortens the loan. Returns the payment number."""
+        loan = self.conn.execute(
+            "SELECT * FROM loans WHERE id = ?", (loan_id,)
+        ).fetchone()
+        if loan is None:
+            raise ValueError("loan not found")
+        balance = self.balance(loan_id)
+        if balance <= 0:
+            raise ValueError("loan already paid off")
+        r = loan["annual_rate"] / 12.0
+        interest = int(balance * r)
+        principal = amount_cents + extra_principal_cents - interest
+        if principal <= 0:
+            raise ValueError("payment does not cover this month's interest")
+        principal = min(principal, balance)
+        nxt = self.conn.execute(
+            "SELECT COALESCE(MAX(number), 0) + 1 AS n FROM loan_payments "
+            "WHERE loan_id = ?",
+            (loan_id,),
+        ).fetchone()["n"]
+        cur = self.conn.execute(
+            """INSERT INTO loan_payments
+               (loan_id, date, payment_cents, interest_cents,
+                principal_cents, number)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (loan_id, date_iso, amount_cents + extra_principal_cents,
+             interest, principal, nxt),
+        )
+        # post to the linked account as a withdrawal
+        if loan["account_id"] is not None:
+            self.conn.execute(
+                """INSERT INTO transactions
+                   (account_id, date, payee_text, memo, status, amount_cents)
+                   VALUES (?, ?, ?, ?, 'c', ?)""",
+                (loan["account_id"], date_iso, loan["name"],
+                 f"Loan payment #{nxt}", -(amount_cents + extra_principal_cents)),
+            )
+        self.conn.commit()
+        return cur.lastrowid

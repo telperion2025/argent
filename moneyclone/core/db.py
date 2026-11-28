@@ -81,6 +81,28 @@ CREATE TABLE IF NOT EXISTS prices (
     PRIMARY KEY (security_id, date)
 );
 
+CREATE TABLE IF NOT EXISTS loans (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    name            TEXT NOT NULL,
+    principal_cents INTEGER NOT NULL,
+    annual_rate     REAL NOT NULL,               -- e.g. 0.105 = 10.5%
+    term_months     INTEGER NOT NULL,
+    start_date      TEXT NOT NULL,               -- first payment month ('YYYY-MM-DD')
+    account_id      INTEGER REFERENCES accounts(id),  -- account payments post to
+    created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS loan_payments (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    loan_id         INTEGER NOT NULL REFERENCES loans(id) ON DELETE CASCADE,
+    date            TEXT NOT NULL,               -- 'YYYY-MM-DD'
+    payment_cents   INTEGER NOT NULL,           -- total paid this month
+    interest_cents  INTEGER NOT NULL,           -- interest portion
+    principal_cents INTEGER NOT NULL,           -- principal portion (incl. extra)
+    number          INTEGER NOT NULL,           -- payment sequence (1-based)
+    UNIQUE (loan_id, number)
+);
+
 CREATE INDEX IF NOT EXISTS idx_tx_account_date ON transactions(account_id, date, id);
 CREATE INDEX IF NOT EXISTS idx_tx_payee ON transactions(payee_id);
 CREATE INDEX IF NOT EXISTS idx_splits_tx ON splits(transaction_id);
