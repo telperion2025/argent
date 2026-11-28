@@ -25,6 +25,7 @@ class Reports:
                WHERE t.date BETWEEN ? AND ?
                  AND t.amount_cents < 0
                  AND t.transfer_account_id IS NULL
+                 AND t.tx_kind IS NULL
                  AND (c.income = 0 OR c.income IS NULL)
                GROUP BY t.category_id
                ORDER BY amount_cents DESC""",
@@ -44,6 +45,7 @@ class Reports:
                    LEFT JOIN categories c ON t.category_id = c.id
                    WHERE t.date LIKE ? AND t.amount_cents > 0
                      AND t.transfer_account_id IS NULL
+                     AND t.tx_kind IS NULL
                      AND (c.income = 1 OR t.category_id IS NULL)""",
                 (month + "%",),
             ).fetchone()["s"]
@@ -53,7 +55,8 @@ class Reports:
                    LEFT JOIN categories c ON t.category_id = c.id
                    WHERE t.date LIKE ? AND t.amount_cents < 0
                      AND t.transfer_account_id IS NULL
-                     AND c.income = 0""",
+                     AND t.tx_kind IS NULL
+                     AND (c.income = 0 OR t.category_id IS NULL)""",
                 (month + "%",),
             ).fetchone()["s"]
             months.append({
@@ -88,6 +91,24 @@ class Reports:
             month = f"{y}-{mth:02d}"
             as_of = f"{month}-31"
             total = 0
+            # securities value as of this month end (latest price on/before it)
+            sec = self.conn.execute(
+                """SELECT COALESCE(SUM(h.units * p.price_cents), 0) AS v
+                   FROM (SELECT security_id, SUM(units) AS units
+                         FROM transactions
+                         WHERE security_id IS NOT NULL
+                           AND tx_kind IN ('buy', 'sell')
+                           AND date <= ?
+                         GROUP BY security_id) h
+                   JOIN (SELECT p1.security_id, p1.price_cents
+                         FROM prices p1
+                         WHERE p1.date = (SELECT MAX(date) FROM prices
+                                          WHERE security_id = p1.security_id
+                                            AND date <= ?)) p
+                     ON p.security_id = h.security_id""",
+                (as_of, as_of),
+            ).fetchone()["v"]
+            total += sec
             for acct in self.conn.execute("SELECT id, type, start_balance_cents FROM accounts"):
                 s = self.conn.execute(
                     "SELECT COALESCE(SUM(amount_cents), 0) AS s FROM transactions "

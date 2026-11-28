@@ -45,16 +45,16 @@ class CategoriesDialog(QDialog):
         self.tree.clear()
         self._items = {}
         cats = self.repo.categories()
-        roots = [c for c in cats if c["parent_id"] is None]
-        for cat in roots:
-            item = QTreeWidgetItem(self.tree, [
-                cat["name"], "Income" if cat["income"] else "Expense"
-            ])
-            item.setData(0, Qt.UserRole, cat["id"])
-            self._items[cat["id"]] = item
+        # pass 1: roots, pass 2: children (parents may sort after children
+        # alphabetically, so a single loop silently dropped some children)
         for cat in cats:
-            if cat["parent_id"] is not None and cat["id"] in self._items:
-                continue
+            if cat["parent_id"] is None:
+                item = QTreeWidgetItem(self.tree, [
+                    cat["name"], "Income" if cat["income"] else "Expense"
+                ])
+                item.setData(0, Qt.UserRole, cat["id"])
+                self._items[cat["id"]] = item
+        for cat in cats:
             if cat["parent_id"] is not None:
                 parent_item = self._items.get(cat["parent_id"])
                 if parent_item is None:

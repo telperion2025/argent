@@ -65,7 +65,10 @@ def _parse_date(raw: str, prefer: Optional[str] = None) -> str:
             mo, d = a, b
         elif prefer is None:
             mo, d = a, b  # default to US-style mdy
-        return f"{y:04d}-{int(mo):02d}-{int(d):02d}"
+        mo, d = int(mo), int(d)
+        if not (1 <= mo <= 12 and 1 <= d <= 31):
+            raise ImportError_(f"Invalid date: {raw!r}")
+        return f"{y:04d}-{mo:02d}-{d:02d}"
     raise ImportError_(f"Cannot parse date: {raw!r}")
 
 
@@ -75,19 +78,32 @@ def parse_qif(text: str, date_pref: Optional[str] = None) -> list[dict]:
     """Parse a QIF file body (bank transactions). Only !Type:Bank lines supported."""
     rows = []
     current: dict = {}
+    in_account_section = False
     for line in text.splitlines():
         line = line.rstrip("\n")
         if not line.strip():
             continue
         if line.startswith("^"):
+            if in_account_section:
+                continue
             if current.get("amount_cents") is not None:
                 rows.append(current)
             current = {}
             continue
-        if not current and line.lower().startswith("!type:"):
-            kind = line.split(":", 1)[1].strip().lower()
-            if kind not in ("bank", "ccard", "cash"):
-                raise ImportError_(f"Unsupported QIF type: {kind} (only bank/credit/cash)")
+        if line.startswith("!"):
+            directive = line.lower()
+            if directive.startswith("!account"):
+                in_account_section = True
+            elif directive.startswith("!type:"):
+                in_account_section = False
+                kind = line.split(":", 1)[1].strip().lower()
+                if kind not in ("bank", "ccard", "cash", "oth a", "oth l"):
+                    raise ImportError_(f"Unsupported QIF type: {kind} (only bank/credit/cash)")
+            # other ! directives (!Option, !ClearAutoSwitch…) are headers: skip
+            continue
+        if in_account_section:
+            # lines inside an !Account section (N name, T type, D description,
+            # L description, / balances, $ balance) are account metadata
             continue
         code, value = line[0], line[1:].strip()
         if code == "D":
@@ -104,7 +120,7 @@ def parse_qif(text: str, date_pref: Optional[str] = None) -> list[dict]:
                 current["transfer"] = value.strip("[]")
             else:
                 current["category"] = value.replace(":", " : ")
-        elif code == "C" and value.upper().startswith("X"):
+        elif code == "C" and value.upper().startswith(("X", "*")):
             current["status"] = "c"
     if current.get("amount_cents") is not None:
         rows.append(current)

@@ -178,10 +178,30 @@ class Repository:
 
     # ---- Misc ------------------------------------------------------------
 
+    def securities_value(self) -> int:
+        """Market value of all open positions at their latest prices (0 if
+        no prices recorded)."""
+        row = self.conn.execute(
+            """SELECT COALESCE(SUM(h.units * p.price_cents), 0) AS v
+               FROM (SELECT security_id, SUM(units) AS units
+                     FROM transactions
+                     WHERE security_id IS NOT NULL
+                       AND tx_kind IN ('buy', 'sell')
+                     GROUP BY security_id) h
+               JOIN (SELECT p1.security_id, p1.price_cents
+                     FROM prices p1
+                     WHERE p1.date = (SELECT MAX(date) FROM prices
+                                      WHERE security_id = p1.security_id)) p
+                 ON p.security_id = h.security_id"""
+        ).fetchone()
+        return row["v"]
+
     def net_worth(self) -> int:
         # balances are signed: debt on a credit card is negative, so a
         # positive credit balance (money owed to you) is an asset.
-        return sum(self.account_balance(acct["id"]) for acct in self.accounts())
+        # Securities count at their latest price.
+        return (sum(self.account_balance(acct["id"]) for acct in self.accounts())
+                + self.securities_value())
 
 
 def today_iso() -> str:

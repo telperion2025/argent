@@ -70,11 +70,10 @@ class BudgetTableModel(QAbstractTableModel):
                 if not row["budgeted"] and not row["actual"]:
                     return ""
                 if row["income"]:
-                    return "Over" if row["variance"] < 0 else "Under"
-                return "Over" if row["variance"] < 0 else "Under"
+                    return "Below" if row["variance"] < 0 else "Above"
         if role == Qt.TextAlignmentRole and c in (1, 2, 3, 4):
             return int(Qt.AlignRight | Qt.AlignVCenter)
-        if role == Qt.ForegroundRole and c in (3, 4) and row["variance"] < 0:
+        if role == Qt.ForegroundRole and c in (3, 4) and row["variance"] < 0:  # expenses over budget; income below
             return QColor("firebrick")
         if role == Qt.FontRole and c == 4 and row["variance"] < 0:
             f = QFont()
