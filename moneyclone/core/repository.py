@@ -54,6 +54,12 @@ class Repository:
             raise ValueError("Payee name required")
         row = self.conn.execute("SELECT id FROM payees WHERE name = ?", (name,)).fetchone()
         if row:
+            if category_id is not None:
+                self.conn.execute(
+                    "UPDATE payees SET last_category_id = ? WHERE id = ?",
+                    (category_id, row["id"]),
+                )
+                self.conn.commit()
             return row["id"]
         cur = self.conn.execute(
             "INSERT INTO payees (name, last_category_id) VALUES (?, ?)",
@@ -173,14 +179,9 @@ class Repository:
     # ---- Misc ------------------------------------------------------------
 
     def net_worth(self) -> int:
-        total = 0
-        for acct in self.accounts():
-            bal = self.account_balance(acct["id"])
-            if acct["type"] == "credit":
-                total -= bal  # balances are negative for credit cards
-            else:
-                total += bal
-        return total
+        # balances are signed: debt on a credit card is negative, so a
+        # positive credit balance (money owed to you) is an asset.
+        return sum(self.account_balance(acct["id"]) for acct in self.accounts())
 
 
 def today_iso() -> str:

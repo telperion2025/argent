@@ -3,9 +3,6 @@ price update (manual or CSV) and a price history chart per security."""
 
 from __future__ import annotations
 
-import csv
-import io
-
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QComboBox, QPushButton,

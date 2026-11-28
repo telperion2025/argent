@@ -39,6 +39,10 @@ class ImportDialog(QDialog):
         for acct in repo.accounts():
             self.account_combo.addItem(acct["name"], acct["id"])
         top.addWidget(self.account_combo)
+        self.date_order = QComboBox()
+        self.date_order.addItem("Dates: Day/Month/Year (SA, UK)", "dmy")
+        self.date_order.addItem("Dates: Month/Day/Year (US)", "mdy")
+        top.addWidget(self.date_order)
         self.pick_btn = QPushButton("Choose file…")
         self.pick_btn.clicked.connect(self.pick_file)
         top.addWidget(self.pick_btn)
@@ -51,6 +55,7 @@ class ImportDialog(QDialog):
         self.header_check = QCheckBox("First row is a header")
         self.header_check.setChecked(True)
         self.header_check.stateChanged.connect(self.reparse)
+        self.date_order.currentIndexChanged.connect(self.reparse)
         form.addRow(self.header_check)
         self.mapping_combos: dict[str, QComboBox] = {}
         for field in FIELDS:
@@ -157,7 +162,7 @@ class ImportDialog(QDialog):
             return
         try:
             if self._kind == "qif":
-                self._rows = parse_qif(self._text)
+                self._rows = parse_qif(self._text, date_pref=self.date_order.currentData())
             elif self._kind == "ofx":
                 self._rows = parse_ofx(self._text)
             else:
@@ -168,6 +173,7 @@ class ImportDialog(QDialog):
                     self._text, mapping,
                     has_header=self.header_check.isChecked(),
                     delimiter=self._delimiter,
+                    date_pref=self.date_order.currentData(),
                 )
         except ImportError_ as e:
             self._rows = []

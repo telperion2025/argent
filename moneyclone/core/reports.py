@@ -16,16 +16,17 @@ class Reports:
         """Expense totals per category between dates inclusive ('YYYY-MM-DD').
         Excludes transfers and income categories."""
         return self.conn.execute(
-            """SELECT c.name AS category, p.name AS parent,
+            """SELECT COALESCE(c.name, 'Uncategorized') AS category,
+                      COALESCE(p.name, '') AS parent,
                       COALESCE(-SUM(t.amount_cents), 0) AS amount_cents
                FROM transactions t
-               JOIN categories c ON t.category_id = c.id
+               LEFT JOIN categories c ON t.category_id = c.id
                LEFT JOIN categories p ON c.parent_id = p.id
                WHERE t.date BETWEEN ? AND ?
                  AND t.amount_cents < 0
                  AND t.transfer_account_id IS NULL
-                 AND c.income = 0
-               GROUP BY c.id
+                 AND (c.income = 0 OR c.income IS NULL)
+               GROUP BY t.category_id
                ORDER BY amount_cents DESC""",
             (start, end),
         ).fetchall()
@@ -93,11 +94,8 @@ class Reports:
                     "WHERE account_id = ? AND date <= ?",
                     (acct["id"], as_of),
                 ).fetchone()["s"]
-                bal = acct["start_balance_cents"] + s
-                if acct["type"] == "credit":
-                    total -= bal
-                else:
-                    total += bal
+                # balances are signed: credit debt is negative
+                total += acct["start_balance_cents"] + s
             series.append({"month": month, "net_worth": total})
         return series
 

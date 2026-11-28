@@ -10,12 +10,11 @@ from PySide6.QtCore import Qt, QDate
 from PySide6.QtWidgets import (
     QMainWindow, QSplitter, QTreeWidget, QTreeWidgetItem, QTableView, QHeaderView,
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QDateEdit, QComboBox,
-    QPushButton, QMessageBox, QDialog, QFormLayout, QDialogButtonBox, QInputDialog,
-    QMenuBar, QStatusBar,
+    QPushButton, QMessageBox, QDialog, QFormLayout, QDialogButtonBox,
 )
 
 from ..core.db import connect
-from ..core.repository import Repository, today_iso
+from ..core.repository import Repository
 from .register_model import RegisterModel, cents_to_str
 from .budget_window import BudgetWindow
 from .categories_dialog import CategoriesDialog
@@ -46,7 +45,10 @@ class NewAccountDialog(QDialog):
 
     def values(self):
         key = list(ACCOUNT_TYPE_LABELS)[self.type.currentIndex()]
-        cents = int(round(float(self.start.text() or "0") * 100))
+        try:
+            cents = int(round(float(self.start.text().replace(",", "") or "0") * 100))
+        except ValueError:
+            cents = None
         return self.name.text(), key, cents
 
 
@@ -122,6 +124,7 @@ class MainWindow(QMainWindow):
         self.table.setEditTriggers(QTableView.NoEditTriggers)
         self.table.horizontalHeader().setStretchLastSection(False)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
+        v.addWidget(self.table)
         splitter.addWidget(right)
         splitter.setStretchFactor(1, 1)
 
@@ -261,6 +264,9 @@ class MainWindow(QMainWindow):
             if not name:
                 QMessageBox.warning(dlg, "Money", "Enter an account name.")
                 continue
+            if cents is None:
+                QMessageBox.warning(dlg, "Money", "Opening balance must be a number.")
+                continue
             self.repo.add_account(name, type_, cents)
             self._reload_accounts()
             return
@@ -277,8 +283,23 @@ class MainWindow(QMainWindow):
             QMessageBox.Yes | QMessageBox.No,
         )
         if ok == QMessageBox.Yes:
-            self.conn.execute("DELETE FROM accounts WHERE id = ?", (acct_id,))
-            self.conn.commit()
+            try:
+                # clear references that would block deletion (loans, transfers)
+                self.conn.execute(
+                    "UPDATE loans SET account_id = NULL WHERE account_id = ?",
+                    (acct_id,),
+                )
+                self.conn.execute(
+                    "UPDATE transactions SET transfer_account_id = NULL "
+                    "WHERE transfer_account_id = ?",
+                    (acct_id,),
+                )
+                self.conn.execute("DELETE FROM accounts WHERE id = ?", (acct_id,))
+                self.conn.commit()
+            except Exception as e:
+                self.conn.rollback()
+                QMessageBox.warning(self, "Money", f"Could not delete account: {e}")
+                return
             self.current_account_id = None
             self.title_label.setText("Select an account")
             self.table.setModel(None)
