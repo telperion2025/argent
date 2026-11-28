@@ -103,6 +103,20 @@ CREATE TABLE IF NOT EXISTS loan_payments (
     UNIQUE (loan_id, number)
 );
 
+CREATE TABLE IF NOT EXISTS bills (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    name            TEXT NOT NULL,
+    kind            TEXT NOT NULL DEFAULT 'bill' CHECK (kind IN ('bill', 'deposit')),
+    payee           TEXT NOT NULL DEFAULT '',
+    amount_cents    INTEGER NOT NULL,
+    day_of_month    INTEGER NOT NULL CHECK (day_of_month BETWEEN 1 AND 31),
+    account_id      INTEGER REFERENCES accounts(id),  -- account it posts to
+    category_id     INTEGER REFERENCES categories(id),
+    active          INTEGER NOT NULL DEFAULT 1,
+    last_posted     TEXT DEFAULT '',                 -- 'YYYY-MM-DD'
+    created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE INDEX IF NOT EXISTS idx_tx_account_date ON transactions(account_id, date, id);
 CREATE INDEX IF NOT EXISTS idx_tx_payee ON transactions(payee_id);
 CREATE INDEX IF NOT EXISTS idx_splits_tx ON splits(transaction_id);

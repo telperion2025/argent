@@ -176,6 +176,60 @@ class Repository:
             imported += 1
         return {"imported": imported, "skipped": skipped}
 
+    def add_transfer(self, from_account: int, to_account: int, date_iso: str,
+                     amount_cents: int, memo: str = "") -> tuple[int, int]:
+        """Create a linked transfer: a withdrawal in one account and a matching
+        deposit in the other. Returns (withdrawal_tx_id, deposit_tx_id)."""
+        if from_account == to_account:
+            raise ValueError("cannot transfer to the same account")
+        if amount_cents <= 0:
+            raise ValueError("transfer amount must be positive")
+        frm = self.conn.execute(
+            "SELECT name FROM accounts WHERE id = ?", (from_account,)).fetchone()
+        to = self.conn.execute(
+            "SELECT name FROM accounts WHERE id = ?", (to_account,)).fetchone()
+        out_id = self.conn.execute(
+            """INSERT INTO transactions
+               (account_id, date, payee_text, memo, status, amount_cents,
+                transfer_account_id)
+               VALUES (?, ?, ?, ?, 'n', ?, ?)""",
+            (from_account, date_iso, f"Transfer to {to['name']}", memo,
+             -amount_cents, to_account),
+        ).lastrowid
+        in_id = self.conn.execute(
+            """INSERT INTO transactions
+               (account_id, date, payee_text, memo, status, amount_cents,
+                transfer_account_id, transfer_pair_id)
+               VALUES (?, ?, ?, ?, 'n', ?, ?, ?)""",
+            (to_account, date_iso, f"Transfer from {frm['name']}", memo,
+             amount_cents, from_account, out_id),
+        ).lastrowid
+        self.conn.execute(
+            "UPDATE transactions SET transfer_pair_id = ? WHERE id = ?",
+            (in_id, out_id),
+        )
+        self.conn.commit()
+        return out_id, in_id
+
+    def unreconciled(self, account_id: int) -> list[sqlite3.Row]:
+        """Transactions not yet reconciled, oldest first."""
+        return self.conn.execute(
+            """SELECT t.*, p.name AS payee_name, c.name AS category_name
+               FROM transactions t
+               LEFT JOIN payees p ON t.payee_id = p.id
+               LEFT JOIN categories c ON t.category_id = c.id
+               WHERE t.account_id = ? AND t.status != 'r'
+               ORDER BY t.date, t.id""",
+            (account_id,),
+        ).fetchall()
+
+    def mark_reconciled(self, transaction_ids: list[int]) -> None:
+        self.conn.executemany(
+            "UPDATE transactions SET status = 'r' WHERE id = ?",
+            [(i,) for i in transaction_ids],
+        )
+        self.conn.commit()
+
     # ---- Misc ------------------------------------------------------------
 
     def securities_value(self) -> int:

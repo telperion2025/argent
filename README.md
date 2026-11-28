@@ -1,8 +1,8 @@
-# Money Clone — V0.6 (Loans) — full roadmap complete
+# Argent — V0.7
 
-A Python clone of Microsoft Money Plus Sunset for macOS.
+A Python clone of Microsoft Money Plus Sunset for macOS. (Formerly "Money Clone".)
 
-## What V0.6 does
+## What V0.7 does
 - Accounts: checking, savings, credit card (create/delete, opening balances)
 - Transaction register with running balance (Money-style Deposit/Withdrawal columns)
 - Two-level categories (Income/Expenses, seeded with common defaults)
@@ -33,6 +33,14 @@ A Python clone of Microsoft Money Plus Sunset for macOS.
   - price update: single manual price or a prices CSV (symbol,date,price)
   - price history chart per security
   - automatic database migration from V0.4 files (new columns + account type)
+- Account reconciliation (Account → Reconcile Account…): check off the
+  transactions that appear on your bank statement; the difference vs the
+  statement's ending balance shows live; finishing marks them reconciled (R)
+- Transfers: pick "Transfer to <account>" in the entry form and Add creates
+  linked transactions in both accounts (excluded from spending/cash flow)
+- Bills & Deposits (Bills → Bills & Deposits…): recurring monthly items with
+  due dates, a 45-day upcoming view, Pay Now (posts to the account with the
+  bill's category), skip or delete; day-of-month clamped for short months
 - Loans (Loans → Loans…):
   - loan creation: principal, annual rate, term, first payment date
   - remaining amortization schedule: payment, interest/principal split,
@@ -48,7 +56,7 @@ A Python clone of Microsoft Money Plus Sunset for macOS.
 ```bash
 pip3 install PySide6
 cd money-clone
-python3 -m moneyclone ~/Documents/money.money
+python3 -m moneyclone ~/Documents/argent.money
 ```
 
 The database file is created automatically on first run; existing V0.1 databases
@@ -73,6 +81,9 @@ moneyclone/
   ui/portfolio_window.py portfolio window: holdings, trades, price history
   core/loans.py         amortization, payment recording and posting
   ui/loans_window.py    loans window: list, schedule, payment recording
+  core/bills.py         recurring bills/deposits, due dates, posting
+  ui/bills_window.py    bills & deposits window
+  ui/reconcile_dialog.py account reconciliation
 ```
 
 ## Roadmap import: QIF, OFX, CSV with column mapping

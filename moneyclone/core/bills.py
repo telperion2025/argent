@@ -1,0 +1,126 @@
+"""Bills and deposits: recurring monthly items with due dates and posting."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from typing import Optional
+
+
+class Bills:
+    def __init__(self, conn: sqlite3.Connection):
+        self.conn = conn
+
+    def add_bill(self, name: str, kind: str, payee: str, amount_cents: int,
+                 day_of_month: int, account_id: Optional[int],
+                 category_id: Optional[int]) -> int:
+        if kind not in ("bill", "deposit"):
+            raise ValueError("kind must be 'bill' or 'deposit'")
+        if not (1 <= day_of_month <= 31):
+            raise ValueError("day_of_month must be 1-31")
+        if amount_cents <= 0:
+            raise ValueError("amount must be positive")
+        cur = self.conn.execute(
+            """INSERT INTO bills
+               (name, kind, payee, amount_cents, day_of_month,
+                account_id, category_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (name.strip(), kind, payee.strip(), amount_cents,
+             day_of_month, account_id, category_id),
+        )
+        self.conn.commit()
+        return cur.lastrowid
+
+    def bills(self, active_only: bool = True) -> list[sqlite3.Row]:
+        sql = "SELECT * FROM bills"
+        if active_only:
+            sql += " WHERE active = 1"
+        sql += " ORDER BY day_of_month, name"
+        return self.conn.execute(sql).fetchall()
+
+    def next_due(self, bill: sqlite3.Row, today: Optional[date] = None) -> date:
+        """Next occurrence on or after today, respecting last_posted."""
+        today = today or date.today()
+        y, m = today.year, today.month
+        day = min(bill["day_of_month"], _days_in_month(y, m))
+        due = date(y, m, day)
+        last = bill["last_posted"] or ""
+        if last and str(due) <= last:
+            # advance until the occurrence is after the last posted one
+            while str(due) <= last:
+                m += 1
+                if m == 13:
+                    m, y = 1, y + 1
+                day = min(bill["day_of_month"], _days_in_month(y, m))
+                due = date(y, m, day)
+        elif not last and due < today:
+            m += 1
+            if m == 13:
+                m, y = 1, y + 1
+            day = min(bill["day_of_month"], _days_in_month(y, m))
+            due = date(y, m, day)
+        return due
+
+    def upcoming(self, within_days: int = 31,
+                 today: Optional[date] = None) -> list[dict]:
+        """Active bills due within N days, with their next due dates."""
+        today = today or date.today()
+        out = []
+        for b in self.bills():
+            due = self.next_due(b, today)
+            if (due - today).days <= within_days:
+                out.append({
+                    "id": b["id"],
+                    "name": b["name"],
+                    "kind": b["kind"],
+                    "payee": b["payee"],
+                    "amount_cents": -b["amount_cents"] if b["kind"] == "bill"
+                                    else b["amount_cents"],
+                    "due": due.isoformat(),
+                    "days_away": (due - today).days,
+                    "account_id": b["account_id"],
+                    "category_id": b["category_id"],
+                })
+        out.sort(key=lambda x: x["due"])
+        return out
+
+    def post(self, bill_id: int, when: Optional[date] = None) -> int:
+        """Post the bill as a transaction in its account. Returns tx id."""
+        when = when or date.today()
+        b = self.conn.execute(
+            "SELECT * FROM bills WHERE id = ?", (bill_id,)).fetchone()
+        if b is None:
+            raise ValueError("bill not found")
+        if b["account_id"] is None:
+            raise ValueError("bill has no account to post to")
+        amount = -b["amount_cents"] if b["kind"] == "bill" else b["amount_cents"]
+        cur = self.conn.execute(
+            """INSERT INTO transactions
+               (account_id, date, payee_text, memo, status, amount_cents,
+                category_id)
+               VALUES (?, ?, ?, ?, 'n', ?, ?)""",
+            (b["account_id"], when.isoformat(), b["payee"] or b["name"],
+             b["name"], amount, b["category_id"]),
+        )
+        self.conn.execute(
+            "UPDATE bills SET last_posted = ? WHERE id = ?",
+            (when.isoformat(), bill_id),
+        )
+        self.conn.commit()
+        return cur.lastrowid
+
+    def set_active(self, bill_id: int, active: bool) -> None:
+        self.conn.execute(
+            "UPDATE bills SET active = ? WHERE id = ?", (1 if active else 0, bill_id)
+        )
+        self.conn.commit()
+
+    def delete(self, bill_id: int) -> None:
+        self.conn.execute("DELETE FROM bills WHERE id = ?", (bill_id,))
+        self.conn.commit()
+
+
+def _days_in_month(y: int, m: int) -> int:
+    if m == 12:
+        return 31
+    return (date(y, m + 1, 1) - date(y, m, 1)).days

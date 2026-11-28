@@ -1,4 +1,4 @@
-"""Money clone V0.1 — checkbook register core.
+"""Argent — a personal finance manager (Microsoft Money clone).
 
 Usage:
     python -m moneyclone [file.money]
@@ -8,7 +8,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-DEFAULT_FILE = "~/Documents/MoneyClone/money.money"
+DEFAULT_FILE = "~/Documents/Argent/argent.money"
 
 
 def main() -> None:
