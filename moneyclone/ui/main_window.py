@@ -19,6 +19,7 @@ from ..core.repository import Repository, today_iso
 from .register_model import RegisterModel, cents_to_str
 from .budget_window import BudgetWindow
 from .categories_dialog import CategoriesDialog
+from .reports_window import ReportsWindow
 
 ACCOUNT_TYPE_LABELS = {"checking": "Checking", "savings": "Savings", "credit": "Credit Card"}
 
@@ -76,6 +77,10 @@ class MainWindow(QMainWindow):
         act_budget.triggered.connect(self.show_budget)
         act_cats = budget_menu.addAction("Categories…")
         act_cats.triggered.connect(self.manage_categories)
+
+        reports_menu = self.menuBar().addMenu("&Reports")
+        act_reports = reports_menu.addAction("Reports…")
+        act_reports.triggered.connect(self.show_reports)
 
     def _build_ui(self):
         splitter = QSplitter(Qt.Horizontal)
@@ -203,6 +208,10 @@ class MainWindow(QMainWindow):
         self.amount_edit.clear()
         self._on_account_selected()
         self._reload_accounts()
+
+    def show_reports(self):
+        dlg = ReportsWindow(self.repo, self)
+        dlg.exec()
 
     def show_budget(self):
         dlg = BudgetWindow(self.repo, self)

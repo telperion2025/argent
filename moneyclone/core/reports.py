@@ -1,0 +1,108 @@
+"""Report queries: spending by category, monthly cash flow, net worth series."""
+
+from __future__ import annotations
+
+import sqlite3
+from typing import Optional
+
+
+class Reports:
+    def __init__(self, conn: sqlite3.Connection):
+        self.conn = conn
+
+    # ---- Spending by category ---------------------------------------------
+
+    def spending_by_category(self, start: str, end: str) -> list[sqlite3.Row]:
+        """Expense totals per category between dates inclusive ('YYYY-MM-DD').
+        Excludes transfers and income categories."""
+        return self.conn.execute(
+            """SELECT c.name AS category, p.name AS parent,
+                      COALESCE(-SUM(t.amount_cents), 0) AS amount_cents
+               FROM transactions t
+               JOIN categories c ON t.category_id = c.id
+               LEFT JOIN categories p ON c.parent_id = p.id
+               WHERE t.date BETWEEN ? AND ?
+                 AND t.amount_cents < 0
+                 AND t.transfer_account_id IS NULL
+                 AND c.income = 0
+               GROUP BY c.id
+               ORDER BY amount_cents DESC""",
+            (start, end),
+        ).fetchall()
+
+    # ---- Cash flow ----------------------------------------------------------
+
+    def cash_flow(self, year: int) -> list[dict]:
+        """Income, expenses and net per month for one year."""
+        months = []
+        for m in range(1, 13):
+            month = f"{year}-{m:02d}"
+            inc = self.conn.execute(
+                """SELECT COALESCE(SUM(t.amount_cents), 0) AS s
+                   FROM transactions t
+                   LEFT JOIN categories c ON t.category_id = c.id
+                   WHERE t.date LIKE ? AND t.amount_cents > 0
+                     AND t.transfer_account_id IS NULL
+                     AND (c.income = 1 OR t.category_id IS NULL)""",
+                (month + "%",),
+            ).fetchone()["s"]
+            exp = self.conn.execute(
+                """SELECT COALESCE(-SUM(t.amount_cents), 0) AS s
+                   FROM transactions t
+                   LEFT JOIN categories c ON t.category_id = c.id
+                   WHERE t.date LIKE ? AND t.amount_cents < 0
+                     AND t.transfer_account_id IS NULL
+                     AND c.income = 0""",
+                (month + "%",),
+            ).fetchone()["s"]
+            months.append({
+                "month": month,
+                "label": f"{m:02d}",
+                "income": inc,
+                "expenses": exp,
+                "net": inc - exp,
+            })
+        return months
+
+    # ---- Net worth ----------------------------------------------------------
+
+    def net_worth_series(self, months: int, end_date: Optional[str] = None) -> list[dict]:
+        """Net worth at the end of each of the last N months (oldest first).
+        end_date is 'YYYY-MM-DD'; defaults to today."""
+        import datetime
+        if end_date is None:
+            end_date = datetime.date.today().isoformat()
+        anchor = datetime.date.fromisoformat(end_date)
+        # last day of each month ending with anchor's month
+        series = []
+        y, mth = anchor.year, anchor.month
+        points = []
+        for _ in range(months):
+            points.append((y, mth))
+            mth -= 1
+            if mth == 0:
+                mth = 12
+                y -= 1
+        for y, mth in reversed(points):
+            month = f"{y}-{mth:02d}"
+            as_of = f"{month}-31"
+            total = 0
+            for acct in self.conn.execute("SELECT id, type, start_balance_cents FROM accounts"):
+                s = self.conn.execute(
+                    "SELECT COALESCE(SUM(amount_cents), 0) AS s FROM transactions "
+                    "WHERE account_id = ? AND date <= ?",
+                    (acct["id"], as_of),
+                ).fetchone()["s"]
+                bal = acct["start_balance_cents"] + s
+                if acct["type"] == "credit":
+                    total -= bal
+                else:
+                    total += bal
+            series.append({"month": month, "net_worth": total})
+        return series
+
+    # ---- Net worth now (for the report header) ------------------------------
+
+    def net_worth_today(self) -> int:
+        from .repository import Repository
+        return Repository(self.conn).net_worth()

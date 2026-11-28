@@ -1,8 +1,8 @@
-# Money Clone — V0.2 (Budgets)
+# Money Clone — V0.3 (Reports)
 
 A Python clone of Microsoft Money Plus Sunset for macOS.
 
-## What V0.2 does
+## What V0.3 does
 - Accounts: checking, savings, credit card (create/delete, opening balances)
 - Transaction register with running balance (Money-style Deposit/Withdrawal columns)
 - Two-level categories (Income/Expenses, seeded with common defaults)
@@ -13,6 +13,11 @@ A Python clone of Microsoft Money Plus Sunset for macOS.
   over-budget variance in red, "Copy Previous Month's Budgets" action
 - Expense and income totals shown separately
 - Category manager: add, rename, delete categories (in-use categories protected)
+- Reports window (Reports → Reports…) with chart + data tabs:
+  - Spending by Category: pie chart + table for a chosen month
+  - Cash Flow by Month: income vs expenses bar chart per month for a chosen year
+  - Net Worth Over Time: line chart for the last 6/12/24 months
+  (transfers excluded from spending and cash flow; credit balances subtracted in net worth)
 
 ## Run it (macOS)
 
@@ -36,10 +41,11 @@ moneyclone/
   ui/main_window.py      main window: account tree, register, entry form
   ui/budget_window.py    budget grid window (Money-style variance view)
   ui/categories_dialog.py category manager
+  core/reports.py       spending, cash flow, net worth queries
+  ui/reports_window.py  reports window with QtCharts visualisations
 ```
 
 ## Roadmap
-- V0.3 reports and charts (QtCharts)
 - V0.4 import: QIF, OFX, CSV with column mapping
 - V0.5 investing: portfolio, holdings, price history
 - V0.6 loans: amortization, payment posting
