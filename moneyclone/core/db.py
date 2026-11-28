@@ -58,6 +58,13 @@ CREATE TABLE IF NOT EXISTS splits (
     amount_cents    INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS budgets (
+    category_id  INTEGER NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+    month        TEXT NOT NULL,                -- 'YYYY-MM'
+    amount_cents INTEGER NOT NULL,
+    PRIMARY KEY (category_id, month)
+);
+
 CREATE INDEX IF NOT EXISTS idx_tx_account_date ON transactions(account_id, date, id);
 CREATE INDEX IF NOT EXISTS idx_tx_payee ON transactions(payee_id);
 CREATE INDEX IF NOT EXISTS idx_splits_tx ON splits(transaction_id);

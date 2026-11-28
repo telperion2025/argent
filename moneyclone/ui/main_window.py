@@ -10,12 +10,15 @@ from PySide6.QtCore import Qt, QDate
 from PySide6.QtWidgets import (
     QMainWindow, QSplitter, QTreeWidget, QTreeWidgetItem, QTableView, QHeaderView,
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QDateEdit, QComboBox,
-    QPushButton, QMessageBox, QDialog, QFormLayout, QDialogButtonBox,
+    QPushButton, QMessageBox, QDialog, QFormLayout, QDialogButtonBox, QInputDialog,
+    QMenuBar, QStatusBar,
 )
 
 from ..core.db import connect
-from ..core.repository import Repository
+from ..core.repository import Repository, today_iso
 from .register_model import RegisterModel, cents_to_str
+from .budget_window import BudgetWindow
+from .categories_dialog import CategoriesDialog
 
 ACCOUNT_TYPE_LABELS = {"checking": "Checking", "savings": "Savings", "credit": "Credit Card"}
 
@@ -60,13 +63,19 @@ class MainWindow(QMainWindow):
 
     def _build_menu(self):
         file_menu = self.menuBar().addMenu("&File")
-        act_new_acct = file_menu.addAction("New Account\u2026")
+        act_new_acct = file_menu.addAction("New Account…")
         act_new_acct.triggered.connect(self.new_account)
-        act_del_acct = file_menu.addAction("Delete Account\u2026")
+        act_del_acct = file_menu.addAction("Delete Account…")
         act_del_acct.triggered.connect(self.delete_account)
         file_menu.addSeparator()
         act_quit = file_menu.addAction("Quit")
         act_quit.triggered.connect(self.close)
+
+        budget_menu = self.menuBar().addMenu("&Budget")
+        act_budget = budget_menu.addAction("View Budget…")
+        act_budget.triggered.connect(self.show_budget)
+        act_cats = budget_menu.addAction("Categories…")
+        act_cats.triggered.connect(self.manage_categories)
 
     def _build_ui(self):
         splitter = QSplitter(Qt.Horizontal)
@@ -94,7 +103,8 @@ class MainWindow(QMainWindow):
         self.table.setEditTriggers(QTableView.NoEditTriggers)
         self.table.horizontalHeader().setStretchLastSection(False)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
-        v.addWidget(self.table)
+        splitter.addWidget(right)
+        splitter.setStretchFactor(1, 1)
 
         # New transaction form
         form = QHBoxLayout()
@@ -116,8 +126,6 @@ class MainWindow(QMainWindow):
             form.addWidget(w)
         v.addLayout(form)
 
-        splitter.addWidget(right)
-        splitter.setStretchFactor(1, 1)
         self.setCentralWidget(splitter)
         self.statusBar().showMessage("Ready")
 
@@ -125,6 +133,7 @@ class MainWindow(QMainWindow):
 
     def _reload_accounts(self):
         self.account_tree.clear()
+        self._acct_items = {}
         group = QTreeWidgetItem(self.account_tree, ["Banking"])
         group.setFirstColumnSpanned(True)
         for acct in self.repo.accounts():
@@ -133,6 +142,7 @@ class MainWindow(QMainWindow):
                 f"{acct['name']}   ({cents_to_str(bal)})"
             ])
             item.setData(0, Qt.UserRole, acct["id"])
+            self._acct_items[acct["id"]] = item
         self.account_tree.expandAll()
         self._reload_categories()
 
@@ -155,7 +165,7 @@ class MainWindow(QMainWindow):
             "SELECT name, type FROM accounts WHERE id = ?", (acct_id,)
         ).fetchone()
         self.title_label.setText(
-            f"{acct['name']} \u2014 {ACCOUNT_TYPE_LABELS[acct['type']]}"
+            f"{acct['name']} — {ACCOUNT_TYPE_LABELS[acct['type']]}"
         )
         self.model = RegisterModel(self.repo, acct_id)
         self.table.setModel(self.model)
@@ -193,6 +203,16 @@ class MainWindow(QMainWindow):
         self.amount_edit.clear()
         self._on_account_selected()
         self._reload_accounts()
+
+    def show_budget(self):
+        dlg = BudgetWindow(self.repo, self)
+        dlg.exec()
+        self._reload_accounts()
+
+    def manage_categories(self):
+        dlg = CategoriesDialog(self.repo, self)
+        dlg.exec()
+        self._reload_categories()
 
     def new_account(self):
         dlg = NewAccountDialog(self)

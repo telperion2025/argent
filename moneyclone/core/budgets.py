@@ -1,0 +1,98 @@
+"""Budget operations: monthly budget per category, actuals and variance."""
+
+from __future__ import annotations
+
+import sqlite3
+from typing import Optional
+
+
+class Budgets:
+    """Budget queries and updates over the same connection as Repository."""
+
+    def __init__(self, conn: sqlite3.Connection):
+        self.conn = conn
+
+    # ---- Mutations ---------------------------------------------------------
+
+    def set_budget(self, category_id: int, month: str, amount_cents: int) -> None:
+        """month is 'YYYY-MM'. amount_cents <= 0 removes the budget."""
+        if amount_cents <= 0:
+            self.conn.execute(
+                "DELETE FROM budgets WHERE category_id = ? AND month = ?",
+                (category_id, month),
+            )
+        else:
+            self.conn.execute(
+                """INSERT INTO budgets (category_id, month, amount_cents)
+                   VALUES (?, ?, ?)
+                   ON CONFLICT (category_id, month)
+                   DO UPDATE SET amount_cents = excluded.amount_cents""",
+                (category_id, month, amount_cents),
+            )
+        self.conn.commit()
+
+    def copy_budget(self, from_month: str, to_month: str) -> int:
+        """Copy all budget lines from one month to another. Returns copied count."""
+        self.conn.execute("DELETE FROM budgets WHERE month = ?", (to_month,))
+        cur = self.conn.execute(
+            "INSERT INTO budgets (category_id, month, amount_cents) "
+            "SELECT category_id, ?, amount_cents FROM budgets WHERE month = ?",
+            (to_month, from_month),
+        )
+        self.conn.commit()
+        return cur.rowcount
+
+    # ---- Queries -----------------------------------------------------------
+
+    def budgeted_categories(self) -> list[sqlite3.Row]:
+        """Leaf categories (no children) that can carry budgets."""
+        return self.conn.execute(
+            """SELECT c.id, c.name, c.income, p.name AS parent_name
+               FROM categories c
+               LEFT JOIN categories p ON c.parent_id = p.id
+               WHERE NOT EXISTS (SELECT 1 FROM categories ch WHERE ch.parent_id = c.id)
+               ORDER BY c.income, c.parent_id, c.name"""
+        ).fetchall()
+
+    def budget_rows(self, month: str) -> list[dict]:
+        """One row per budgetable category: budgeted, actual, variance."""
+        rows = []
+        for cat in self.budgeted_categories():
+            b = self.conn.execute(
+                "SELECT amount_cents FROM budgets WHERE category_id = ? AND month = ?",
+                (cat["id"], month),
+            ).fetchone()
+            a = self.conn.execute(
+                """SELECT COALESCE(SUM(t.amount_cents), 0) AS s
+                   FROM transactions t
+                   WHERE t.category_id = ? AND t.date LIKE ?""",
+                (cat["id"], month + "%"),
+            ).fetchone()
+            budgeted = b["amount_cents"] if b else 0
+            actual = a["s"]  # expenses are negative
+            if cat["income"]:
+                variance = actual - budgeted
+            else:
+                variance = budgeted + actual  # budget positive, actual negative
+            rows.append({
+                "category_id": cat["id"],
+                "name": cat["name"],
+                "parent": cat["parent_name"] or "",
+                "income": bool(cat["income"]),
+                "budgeted": budgeted,
+                "actual": actual,
+                "variance": variance,
+            })
+        return rows
+
+    def totals(self, month: str) -> dict:
+        """Expense and income totals kept separate (Money shows them apart)."""
+        exp = {"budgeted": 0, "actual": 0, "variance": 0}
+        inc = {"budgeted": 0, "actual": 0, "variance": 0}
+        for row in self.budget_rows(month):
+            if row["budgeted"] or row["actual"]:
+                bucket = inc if row["income"] else exp
+                bucket["budgeted"] += row["budgeted"]
+                bucket["actual"] += row["actual"] if row["income"] else -row["actual"]
+                bucket["variance"] += row["variance"]
+        return {"expenses": exp, "income": inc}
