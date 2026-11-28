@@ -1,8 +1,8 @@
-# Money Clone — V0.3 (Reports)
+# Money Clone — V0.4 (Import)
 
 A Python clone of Microsoft Money Plus Sunset for macOS.
 
-## What V0.3 does
+## What V0.4 does
 - Accounts: checking, savings, credit card (create/delete, opening balances)
 - Transaction register with running balance (Money-style Deposit/Withdrawal columns)
 - Two-level categories (Income/Expenses, seeded with common defaults)
@@ -18,6 +18,13 @@ A Python clone of Microsoft Money Plus Sunset for macOS.
   - Cash Flow by Month: income vs expenses bar chart per month for a chosen year
   - Net Worth Over Time: line chart for the last 6/12/24 months
   (transfers excluded from spending and cash flow; credit balances subtracted in net worth)
+- Import (File → Import…): QIF, OFX/QFX bank statements and CSV with:
+  - live preview of parsed transactions before import
+  - CSV column-mapping with header-based guessing, header on/off, debit/credit columns
+  - QIF categories matched to your category tree; OFX DEBIT amounts normalised
+  - duplicate detection (same date/payee/amount skipped on re-import)
+  - tolerant money parsing: `-1,234.56`, `34,50`, `R 1 500,25`, `+12.5`
+  - cleared status on imported transactions
 
 ## Run it (macOS)
 
@@ -43,9 +50,10 @@ moneyclone/
   ui/categories_dialog.py category manager
   core/reports.py       spending, cash flow, net worth queries
   ui/reports_window.py  reports window with QtCharts visualisations
+  core/importers.py     QIF / OFX / CSV parsers
+  ui/import_dialog.py   import dialog with preview and CSV column mapping
 ```
 
-## Roadmap
-- V0.4 import: QIF, OFX, CSV with column mapping
+## Roadmap import: QIF, OFX, CSV with column mapping
 - V0.5 investing: portfolio, holdings, price history
 - V0.6 loans: amortization, payment posting

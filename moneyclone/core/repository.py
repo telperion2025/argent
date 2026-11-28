@@ -120,6 +120,56 @@ class Repository:
         self.conn.execute("DELETE FROM transactions WHERE id = ?", (transaction_id,))
         self.conn.commit()
 
+    def find_category_by_path(self, path: str) -> Optional[int]:
+        """Match 'Parent : Child' or 'Child' against existing categories."""
+        if not path:
+            return None
+        parts = [p.strip() for p in path.split(":")]
+        if len(parts) == 2:
+            row = self.conn.execute(
+                """SELECT c.id FROM categories c
+                   JOIN categories p ON c.parent_id = p.id
+                   WHERE c.name = ? AND p.name = ?""",
+                (parts[1], parts[0]),
+            ).fetchone()
+            return row["id"] if row else None
+        row = self.conn.execute(
+            "SELECT id FROM categories WHERE name = ?", (path.strip(),)
+        ).fetchone()
+        return row["id"] if row else None
+
+    def import_transactions(self, account_id: int, rows: list[dict]) -> dict:
+        """Bulk import parsed statement rows. Skips exact duplicates already in
+        the account (same date, payee, amount). Returns counts."""
+        imported = skipped = 0
+        for r in rows:
+            payee = (r.get("payee") or "").strip()
+            dup = self.conn.execute(
+                """SELECT 1 FROM transactions
+                   WHERE account_id = ? AND date = ? AND amount_cents = ?
+                     AND (payee_text = ? OR (payee_id IS NOT NULL AND payee_id IN
+                        (SELECT id FROM payees WHERE name = ?)))
+                   LIMIT 1""",
+                (account_id, r["date"], r["amount_cents"], payee, payee),
+            ).fetchone()
+            if dup:
+                skipped += 1
+                continue
+            category_id = self.find_category_by_path(r.get("category") or "")
+            if category_id is None and payee:
+                category_id = self.payee_last_category(payee)
+            self.add_transaction(
+                account_id=account_id,
+                date_iso=r["date"],
+                payee_text=payee,
+                amount_cents=r["amount_cents"],
+                category_id=category_id,
+                memo=r.get("memo", ""),
+                status=r.get("status", "c"),
+            )
+            imported += 1
+        return {"imported": imported, "skipped": skipped}
+
     # ---- Misc ------------------------------------------------------------
 
     def net_worth(self) -> int:

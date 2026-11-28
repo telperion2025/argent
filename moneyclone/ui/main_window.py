@@ -20,6 +20,7 @@ from .register_model import RegisterModel, cents_to_str
 from .budget_window import BudgetWindow
 from .categories_dialog import CategoriesDialog
 from .reports_window import ReportsWindow
+from .import_dialog import ImportDialog
 
 ACCOUNT_TYPE_LABELS = {"checking": "Checking", "savings": "Savings", "credit": "Credit Card"}
 
@@ -68,6 +69,9 @@ class MainWindow(QMainWindow):
         act_new_acct.triggered.connect(self.new_account)
         act_del_acct = file_menu.addAction("Delete Account…")
         act_del_acct.triggered.connect(self.delete_account)
+        file_menu.addSeparator()
+        act_import = file_menu.addAction("Import…")
+        act_import.triggered.connect(self.import_file)
         file_menu.addSeparator()
         act_quit = file_menu.addAction("Quit")
         act_quit.triggered.connect(self.close)
@@ -208,6 +212,13 @@ class MainWindow(QMainWindow):
         self.amount_edit.clear()
         self._on_account_selected()
         self._reload_accounts()
+
+    def import_file(self):
+        dlg = ImportDialog(self.repo, self)
+        dlg.exec()
+        self._reload_accounts()
+        if self.current_account_id is not None:
+            self._on_account_selected()
 
     def show_reports(self):
         dlg = ReportsWindow(self.repo, self)
