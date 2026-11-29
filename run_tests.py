@@ -7,9 +7,10 @@ Runs the full suite in one command:
     python3 run_tests.py --core     # core unit tests only
     python3 run_tests.py --ui       # UI compile check only
 
-The core tests are stdlib-only unittest (they need no Qt). The UI check
-byte-compiles every moneyclone source file, which catches syntax errors even
-where PySide6 is not installed (UI behaviour is verified on the Mac itself).
+The core tests are stdlib-only unittest (they need no Qt). The second phase
+only BYTE-COMPILES every source file: it catches syntax errors where
+PySide6 is not installed, but it does NOT run or regression-test any UI
+code. UI behaviour must be verified by running the app.
 """
 
 from __future__ import annotations
@@ -25,6 +26,10 @@ ROOT = Path(__file__).resolve().parent
 def run_core() -> int:
     loader = unittest.TestLoader()
     suite = loader.discover(str(ROOT / "tests"), pattern="test_*.py")
+    count = suite.countTestCases()
+    if count == 0:
+        print("CORE  FAIL: zero tests discovered — refusing to report success")
+        return 1
     runner = unittest.TextTestRunner(verbosity=2)
     result = runner.run(suite)
     return 0 if result.wasSuccessful() else 1
@@ -53,14 +58,17 @@ def run_ui() -> int:
 
 def main() -> int:
     args = set(sys.argv[1:])
+    if "--core" in args and "--ui" in args:
+        print("Nothing to run: --core and --ui together disable both phases.")
+        return 2
     results = []
     if "--ui" not in args:
         results.append(("core", run_core()))
     if "--core" not in args:
-        results.append(("ui", run_ui()))
+        results.append(("compile", run_ui()))
     print("=" * 70)
     for name, code in results:
-        print(f"{name.upper():5}  {'PASS' if code == 0 else 'FAIL'}")
+        print(f"{name.upper():8}  {'PASS' if code == 0 else 'FAIL'}")
     return 1 if any(c for _, c in results) else 0
 
 

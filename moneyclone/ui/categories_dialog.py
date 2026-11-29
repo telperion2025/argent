@@ -135,16 +135,32 @@ class CategoriesDialog(QDialog):
         children = self.repo.conn.execute(
             "SELECT COUNT(*) AS n FROM categories WHERE parent_id = ?", (cat_id,)
         ).fetchone()["n"]
-        if in_use or children:
+        # payee memories and bill assignments also reference categories (FKs)
+        payee_refs = self.repo.conn.execute(
+            "SELECT COUNT(*) AS n FROM payees WHERE last_category_id = ?", (cat_id,)
+        ).fetchone()["n"]
+        bill_refs = self.repo.conn.execute(
+            "SELECT COUNT(*) AS n FROM bills WHERE category_id = ?", (cat_id,)
+        ).fetchone()["n"]
+        if in_use or children or payee_refs or bill_refs:
             QMessageBox.warning(
                 self, "Categories",
-                "This category is in use (transactions or subcategories) and cannot be deleted."
+                "This category is in use (transactions, payees, bills or "
+                "subcategories) and cannot be deleted."
             )
             return
         if QMessageBox.question(
             self, "Categories", "Delete this category?",
             QMessageBox.Yes | QMessageBox.No,
         ) == QMessageBox.Yes:
-            self.repo.conn.execute("DELETE FROM categories WHERE id = ?", (cat_id,))
-            self.repo.conn.commit()
+            try:
+                self.repo.conn.execute(
+                    "DELETE FROM categories WHERE id = ?", (cat_id,))
+                self.repo.conn.commit()
+            except Exception as e:
+                # backstop: any other FK reference we missed
+                self.repo.conn.rollback()
+                QMessageBox.warning(
+                    self, "Categories", f"Could not delete category: {e}")
+                return
             self._reload()

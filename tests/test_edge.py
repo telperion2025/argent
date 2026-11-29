@@ -1,6 +1,7 @@
 """Edge-case tests: adversarial and boundary inputs across all modules."""
 
 import datetime
+import os
 import sqlite3
 
 from moneyclone.core.budgets import Budgets
@@ -150,9 +151,11 @@ class TestEdgeRepository(ArgentTestCase):
         self.repo.add_transaction(self.acct, "2026-01-01", "X", 0, None)
         self.assertEqual(self.repo.account_balance(self.acct), 0)
 
-    def test_identical_legitimate_rows_dedup_limitation(self):
-        # two identical coffees on one statement: second is skipped by the
-        # import dedup (same date/payee/amount). Documented limitation.
+    def test_known_limitation_import_dedup_identical_rows(self):
+        # KNOWN DEFECT (by design for now): two legitimately identical
+        # same-day transactions (two identical coffees) — the second is
+        # skipped by the import dedup. If this is ever fixed, delete this
+        # test and assert both rows import.
         row = {"date": "2026-01-05", "payee": "Coffee", "amount_cents": -2800,
                "memo": "", "category": "", "status": "c"}
         r = self.repo.import_transactions(self.acct, [row, dict(row)])
@@ -229,8 +232,10 @@ class TestEdgeLoans(ArgentTestCase):
         self.assertEqual(len(sched), 1)
         self.assertEqual(sched[0]["principal"], 100000)
 
-    def test_paying_twice_same_month_charges_interest_twice(self):
-        # documented behaviour: interest accrues per recorded payment
+    def test_known_limitation_double_interest_same_month(self):
+        # KNOWN DEFECT (by design for now): interest accrues per recorded
+        # payment, so paying twice within a month charges interest twice.
+        # If per-calendar-month accrual is added, delete this test.
         loan = self.loans.add_loan("L", 120000, 0.12, 12, "2026-01-01")
         self.loans.record_payment(loan, "2026-01-15", 11000, 0)
         self.loans.record_payment(loan, "2026-01-20", 11000, 0)
@@ -302,14 +307,34 @@ class TestEdgeInvestments(ArgentTestCase):
         with self.assertRaises(ValueError):
             self.inv.add_security("   ")
 
-    def test_sell_more_than_held(self):
+    def test_oversell_rejected(self):
+        # fixed V0.11: selling more than held now raises instead of
+        # silently producing negative units
         sec = self.inv.add_security("X")
         self.inv.buy(self.acct, sec, "2026-01-01", 5, 1000)
-        self.inv.sell(self.acct, sec, "2026-01-02", 8, 1000)  # oversell
+        with self.assertRaises(ValueError):
+            self.inv.sell(self.acct, sec, "2026-01-02", 8, 1000)
         h = self.inv.holdings()[0]
-        self.assertAlmostEqual(h["units"], -3)  # tracked, no crash
-        # realised only on the 5 covered units
-        self.assertEqual(h["realized"], 0)
+        self.assertAlmostEqual(h["units"], 5)  # unchanged
+
+    def test_trade_input_validation(self):
+        sec = self.inv.add_security("X")
+        for bad in (
+            lambda: self.inv.buy(self.acct, sec, "2026-01-01", 0, 1000),
+            lambda: self.inv.buy(self.acct, sec, "2026-01-01", -5, 1000),
+            lambda: self.inv.buy(self.acct, sec, "2026-01-01", 5, 0),
+            lambda: self.inv.buy(self.acct, sec, "2026-01-01", 5, -100),
+            lambda: self.inv.buy(self.acct, sec, "2026-01-01", 5, 1000, -50),
+            lambda: self.inv.buy(self.acct, sec, "20260115", 5, 1000),
+            lambda: self.inv.buy(self.acct, sec, "2026-W03-1", 5, 1000),
+            lambda: self.inv.sell(self.acct, sec, "2026-01-01", 1, 1000),
+            lambda: self.inv.dividend(self.acct, sec, "2026-01-01", 0),
+            lambda: self.inv.dividend(self.acct, sec, "2026-01-01", -5),
+            lambda: self.inv.record_price(sec, "not-a-date", 100),
+            lambda: self.inv.record_price(sec, "2026-01-01", -100),
+        ):
+            with self.assertRaises(ValueError):
+                bad()
 
     def test_fractional_units_and_zero_price(self):
         sec = self.inv.add_security("X")
@@ -366,6 +391,93 @@ class TestEdgeReports(ArgentTestCase):
         conn2.execute("INSERT INTO accounts (name, type) VALUES ('Z2', 'investment')")
         conn2.commit()
         conn2.close()
+
+
+class TestV11Fixes(ArgentTestCase):
+    """Regressions for the external-review findings fixed in V0.11."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo = Repository(self.conn)
+        self.acct = self.repo.add_account("A", "checking", 0)
+        self.other = self.repo.add_account("B", "savings", 0)
+
+    def test_fromisoformat_surprises_rejected(self):
+        # date.fromisoformat accepts '20260115' and ISO weeks like '2026-W03-1';
+        # both would silently break every LIKE 'YYYY-MM%' report
+        for bad in ("20260115", "2026-W03-1", "2026015", "2026-1-05",
+                    "2026-01-5", "2026-01-05T00:00"):
+            with self.assertRaises(ValueError, msg=bad):
+                self.repo.add_transaction(self.acct, bad, "X", -100, None)
+
+    def test_transfer_validates_date_and_accounts(self):
+        with self.assertRaises(ValueError):
+            self.repo.add_transfer(self.acct, self.other, "2026W115", 500)
+        with self.assertRaises(ValueError):
+            self.repo.add_transfer(self.acct, self.other, "2026-01-05", 0)
+        with self.assertRaises(ValueError):
+            self.repo.add_transfer(self.acct, 999, "2026-01-05", 500)
+        with self.assertRaises(ValueError):
+            self.repo.add_transfer(999, self.other, "2026-01-05", 500)
+
+    def test_clear_reconciled(self):
+        t1 = self.repo.add_transaction(self.acct, "2026-01-05", "A", -2500, None)
+        self.repo.mark_reconciled([t1])
+        self.assertEqual(len(self.repo.unreconciled(self.acct)), 0)
+        n = self.repo.clear_reconciled(self.acct)
+        self.assertEqual(n, 1)
+        self.assertEqual(len(self.repo.unreconciled(self.acct)), 1)
+        # only 'r' touched; a 'c' row stays 'c'
+        self.repo.set_status(t1, "c")
+        self.repo.mark_reconciled([t1])
+        self.repo.set_status(
+            self.repo.add_transaction(self.acct, "2026-01-06", "B", 100, None),
+            "c")
+        self.repo.clear_reconciled(self.acct)
+        rows = {r["id"]: r["status"] for r in self.repo.unreconciled(self.acct)}
+        self.assertEqual(rows[t1], "c")
+
+    def test_net_worth_includes_archived_consistently(self):
+        # regression: 'now' excluded archived accounts but the history
+        # chart included them (R10,000 vs R60,000 for the same month)
+        archived = self.repo.add_account("Old", "checking", 50000)
+        self.conn.execute("UPDATE accounts SET archived = 1 WHERE id = ?",
+                          (archived,))
+        self.conn.commit()
+        nw_now = self.repo.net_worth()
+        series = Reports(self.conn).net_worth_series(1, end_date="2026-11-28")
+        self.assertEqual(nw_now, series[0]["net_worth"])
+
+    def test_backup_and_restore(self):
+        # the File > Save Backup Copy flow, tested at the core level
+        import sqlite3
+        self.repo.add_transaction(self.acct, "2026-01-05", "X", -1234, None)
+        backup_path = os.path.join(self._tmp.name, "backup.money")
+        dest = sqlite3.connect(backup_path)
+        with dest:
+            self.conn.backup(dest)
+        dest.close()
+        restored = connect(backup_path)
+        bal = restored.execute(
+            "SELECT start_balance_cents FROM accounts WHERE id = ?",
+            (self.acct,)).fetchone()["start_balance_cents"]
+        n = restored.execute("SELECT COUNT(*) AS n FROM transactions").fetchone()["n"]
+        restored.close()
+        self.assertEqual(bal, 0)
+        self.assertEqual(n, 1)
+
+    def test_bill_post_at_due_date(self):
+        # pay_selected now posts at the displayed due date, not today
+        b = Bills(self.conn)
+        self.conn.execute(
+            "INSERT INTO accounts (name, type) VALUES ('C2', 'checking')")
+        acct2 = self.conn.execute(
+            "SELECT id FROM accounts WHERE name='C2'").fetchone()["id"]
+        bid = b.add_bill("Rent", "bill", "L", 5000, 5, acct2, None)
+        b.post(bid, when=datetime.date(2026, 6, 5))
+        tx = self.conn.execute(
+            "SELECT * FROM transactions WHERE account_id = ?", (acct2,)).fetchone()
+        self.assertEqual(tx["date"], "2026-06-05")
 
 
 class TestEdgeDB(ArgentTestCase):

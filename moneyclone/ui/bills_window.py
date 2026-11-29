@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import datetime
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QTableWidget, QTableWidgetItem,
@@ -147,7 +149,9 @@ class BillsWindow(QDialog):
             return
         for b in sel:
             try:
-                self.bills.post(b["id"])
+                # post at the displayed due date, not today's date
+                due = datetime.date.fromisoformat(b["due"])
+                self.bills.post(b["id"], when=due)
             except ValueError as e:
                 QMessageBox.warning(self, "Bills", f"{b['name']}: {e}")
                 return

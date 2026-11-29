@@ -6,6 +6,8 @@ import sqlite3
 from datetime import date
 from typing import Optional
 
+from .validate import check_iso_date, check_cents
+
 
 class Repository:
     def __init__(self, conn: sqlite3.Connection):
@@ -103,14 +105,10 @@ class Repository:
         memo: str = "",
         status: str = "n",
     ) -> int:
-        if not isinstance(amount_cents, int):
-            raise ValueError("amount_cents must be an integer")
+        check_cents(amount_cents)
         # a malformed date would silently poison every report (all queries
-        # rely on ISO string comparison)
-        try:
-            date.fromisoformat(date_iso)
-        except ValueError:
-            raise ValueError(f"invalid date: {date_iso!r} (expected YYYY-MM-DD)")
+        # rely on strict ISO 'YYYY-MM-DD' string comparison)
+        check_iso_date(date_iso, "transaction date")
         if status not in ("n", "c", "r"):
             raise ValueError(f"invalid status: {status!r}")
         # Auto-categorize from the payee's last used category
@@ -211,12 +209,14 @@ class Repository:
         deposit in the other. Returns (withdrawal_tx_id, deposit_tx_id)."""
         if from_account == to_account:
             raise ValueError("cannot transfer to the same account")
-        if amount_cents <= 0:
-            raise ValueError("transfer amount must be positive")
+        check_cents(amount_cents, "transfer amount", positive=True)
+        check_iso_date(date_iso, "transfer date")
         frm = self.conn.execute(
             "SELECT name FROM accounts WHERE id = ?", (from_account,)).fetchone()
         to = self.conn.execute(
             "SELECT name FROM accounts WHERE id = ?", (to_account,)).fetchone()
+        if frm is None or to is None:
+            raise ValueError("transfer accounts must both exist")
         out_id = self.conn.execute(
             """INSERT INTO transactions
                (account_id, date, payee_text, memo, status, amount_cents,
@@ -259,6 +259,16 @@ class Repository:
         )
         self.conn.commit()
 
+    def clear_reconciled(self, account_id: int) -> int:
+        """Undo reconciliation for an account ('r' -> 'c'). Returns count."""
+        cur = self.conn.execute(
+            "UPDATE transactions SET status = 'c' "
+            "WHERE account_id = ? AND status = 'r'",
+            (account_id,),
+        )
+        self.conn.commit()
+        return cur.rowcount
+
     # ---- Misc ------------------------------------------------------------
 
     def securities_value(self) -> int:
@@ -282,8 +292,10 @@ class Repository:
     def net_worth(self) -> int:
         # balances are signed: debt on a credit card is negative, so a
         # positive credit balance (money owed to you) is an asset.
-        # Securities count at their latest price.
-        return (sum(self.account_balance(acct["id"]) for acct in self.accounts())
+        # Securities count at their latest price. Archived accounts are
+        # included here AND in the net-worth history series, consistently.
+        return (sum(self.account_balance(acct["id"])
+                    for acct in self.accounts(include_archived=True))
                 + self.securities_value())
 
 

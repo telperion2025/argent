@@ -6,6 +6,8 @@ from __future__ import annotations
 import sqlite3
 from typing import Optional
 
+from .validate import check_iso_date, check_cents
+
 
 class Investments:
     def __init__(self, conn: sqlite3.Connection):
@@ -37,6 +39,10 @@ class Investments:
     # ---- Prices -------------------------------------------------------------
 
     def record_price(self, security_id: int, date_iso: str, price_cents: int) -> None:
+        check_iso_date(date_iso, "price date")
+        check_cents(price_cents, "price")
+        if price_cents < 0:
+            raise ValueError("price cannot be negative")
         self.conn.execute(
             """INSERT INTO prices (security_id, date, price_cents)
                VALUES (?, ?, ?)
@@ -99,10 +105,22 @@ class Investments:
 
     # ---- Transactions ---------------------------------------------------------
 
+    def _check_trade(self, account_id: int, security_id: int, date_iso: str,
+                     units: float, price_cents_per_unit: int, fee_cents: int) -> None:
+        check_iso_date(date_iso, "trade date")
+        if fee_cents < 0:
+            raise ValueError("fee cannot be negative")
+        if units <= 0:
+            raise ValueError("units must be positive")
+        if price_cents_per_unit <= 0:
+            raise ValueError("price must be positive")
+
     def buy(self, account_id: int, security_id: int, date_iso: str,
             units: float, price_cents_per_unit: int, fee_cents: int = 0,
             memo: str = "") -> int:
         """Record a buy: cash out = units*price + fee (amount_cents negative)."""
+        self._check_trade(account_id, security_id, date_iso, units,
+                          price_cents_per_unit, fee_cents)
         total = int(round(units * price_cents_per_unit)) + fee_cents
         return self._invest_tx(account_id, security_id, date_iso, abs(units),
                                "buy", -total, memo)
@@ -110,12 +128,25 @@ class Investments:
     def sell(self, account_id: int, security_id: int, date_iso: str,
              units: float, price_cents_per_unit: int, fee_cents: int = 0,
              memo: str = "") -> int:
+        self._check_trade(account_id, security_id, date_iso, units,
+                          price_cents_per_unit, fee_cents)
+        held = self.conn.execute(
+            """SELECT COALESCE(SUM(units), 0) AS u FROM transactions
+               WHERE account_id = ? AND security_id = ?
+                 AND tx_kind IN ('buy', 'sell')""",
+            (account_id, security_id),
+        ).fetchone()["u"]
+        if units > held + 1e-9:
+            raise ValueError(
+                f"cannot sell {units} units: only {held:g} held in this account")
         total = int(round(units * price_cents_per_unit)) - fee_cents
         return self._invest_tx(account_id, security_id, date_iso, -abs(units),
                                "sell", total, memo)
 
     def dividend(self, account_id: int, security_id: int, date_iso: str,
                  amount_cents: int, memo: str = "") -> int:
+        check_iso_date(date_iso, "dividend date")
+        check_cents(amount_cents, "dividend amount", positive=True)
         return self._invest_tx(account_id, security_id, date_iso, 0.0,
                                 "dividend", abs(amount_cents), memo)
 

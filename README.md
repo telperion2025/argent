@@ -1,8 +1,8 @@
-# Argent — V0.7
+# Argent — V0.11
 
 A Python clone of Microsoft Money Plus Sunset for macOS. (Formerly "Money Clone".)
 
-## What V0.7 does
+## What Argent does
 - Accounts: checking, savings, credit card (create/delete, opening balances)
 - Transaction register with running balance (Money-style Deposit/Withdrawal columns)
 - Two-level categories (Income/Expenses, seeded with common defaults)
@@ -55,7 +55,7 @@ A Python clone of Microsoft Money Plus Sunset for macOS. (Formerly "Money Clone"
 
 ```bash
 pip3 install PySide6
-cd money-clone
+cd argent            # the repository root (the package is moneyclone/)
 python3 -m moneyclone ~/Documents/argent.money
 ```
 
@@ -98,6 +98,19 @@ Run the full harness (core unit tests + compile check of every source file):
 
 - `--core` runs only the stdlib unit tests under `tests/` (no Qt needed).
 - `--ui` byte-compiles all sources, catching syntax errors even without PySide6 installed.
+- V0.11 external-review fixes: strict ISO date validation at the persistence
+  boundary (date.fromisoformat surprises like 20260115 and 2026-W03-1 are
+  rejected; transfers, trades, loan payments and price records now validate
+  dates too); zero/negative-unit and oversell trades rejected; both line
+  charts fixed (QLineSeries.append was given a string — TypeError);
+  duplicate account names and in-use category deletions show warnings
+  instead of crashing; bills post at their due date; account deletion warns
+  about detached loans/bills; Account > Clear Reconciliation undoes a
+  reconciliation; net worth now includes archived accounts consistently
+  with the history chart; File > Save Backup Copy snapshots the open file;
+  test harness refuses to report success on zero tests and --core --ui now
+  errors; UI phase honestly labelled COMPILE (it never ran UI code);
+  known-defect tests renamed test_known_limitation_*; MIT LICENSE added.
 - V0.10 edge-testing pass: 46 edge tests added (tests/test_edge.py) covering
   adversarial amounts, invalid dates, missing QIF fields, overselling shares,
   overpayment, zero/one-payment loans, bill edge cases, empty portfolios,

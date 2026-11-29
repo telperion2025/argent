@@ -182,8 +182,9 @@ class PortfolioWindow(QDialog):
         if not hist:
             return
         series = QLineSeries()
-        for h in hist:
-            series.append(h["date"], h["price_cents"] / 100.0)
+        for i, h in enumerate(hist):
+            # x must be numeric; the category axis maps index -> date label
+            series.append(i, h["price_cents"] / 100.0)
         chart = QChart()
         chart.addSeries(series)
         axis_x = QBarCategoryAxis()

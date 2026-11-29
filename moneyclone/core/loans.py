@@ -7,6 +7,8 @@ import sqlite3
 from datetime import date
 from typing import Optional
 
+from .validate import check_iso_date, check_cents
+
 
 def monthly_payment(principal_cents: int, annual_rate: float,
                     term_months: int) -> int:
@@ -48,10 +50,7 @@ class Loans:
             raise ValueError("annual rate cannot be negative")
         if term_months <= 0:
             raise ValueError("term must be positive")
-        try:
-            date.fromisoformat(start_date)
-        except ValueError:
-            raise ValueError(f"invalid start date: {start_date!r}")
+        check_iso_date(start_date, "loan start date")
         cur = self.conn.execute(
             """INSERT INTO loans (name, principal_cents, annual_rate,
                term_months, start_date, account_id)
@@ -142,6 +141,10 @@ class Loans:
         ).fetchone()
         if loan is None:
             raise ValueError("loan not found")
+        check_iso_date(date_iso, "payment date")
+        check_cents(amount_cents, "payment amount", positive=True)
+        if extra_principal_cents < 0:
+            raise ValueError("extra principal cannot be negative")
         balance = self.balance(loan_id)
         if balance <= 0:
             raise ValueError("loan already paid off")

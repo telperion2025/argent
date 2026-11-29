@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QMainWindow, QSplitter, QTreeWidget, QTreeWidgetItem, QTableView, QHeaderView,
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QDateEdit, QComboBox,
     QPushButton, QMessageBox, QDialog, QFormLayout, QDialogButtonBox, QMenu,
+    QFileDialog,
 )
 
 from ..core.db import connect
@@ -81,12 +82,17 @@ class MainWindow(QMainWindow):
         act_import = file_menu.addAction("Import…")
         act_import.triggered.connect(self.import_file)
         file_menu.addSeparator()
+        act_backup = file_menu.addAction("Save Backup Copy…")
+        act_backup.triggered.connect(self.save_backup)
+        file_menu.addSeparator()
         act_quit = file_menu.addAction("Quit")
         act_quit.triggered.connect(self.close)
 
         account_menu = self.menuBar().addMenu("&Account")
         act_recon = account_menu.addAction("Reconcile Account…")
         act_recon.triggered.connect(self.reconcile_account)
+        act_unrecon = account_menu.addAction("Clear Reconciliation…")
+        act_unrecon.triggered.connect(self.clear_reconciliation)
 
         bills_menu = self.menuBar().addMenu("&Bills")
         act_bills = bills_menu.addAction("Bills & Deposits…")
@@ -294,6 +300,26 @@ class MainWindow(QMainWindow):
             self._on_account_selected()
             self._reload_accounts()
 
+    def save_backup(self):
+        """Snapshot the open database to a chosen file (safe while open)."""
+        import sqlite3
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save Backup", "", "Argent file (*.money)"
+        )
+        if not path:
+            return
+        if not path.endswith(".money"):
+            path += ".money"
+        try:
+            dest = sqlite3.connect(path)
+            with dest:
+                self.conn.backup(dest)
+            dest.close()
+        except (sqlite3.Error, OSError) as e:
+            QMessageBox.warning(self, "Argent", f"Backup failed: {e}")
+            return
+        self.statusBar().showMessage(f"Backup saved: {path}", 10000)
+
     def reconcile_account(self):
         if self.current_account_id is None:
             QMessageBox.information(
@@ -303,6 +329,21 @@ class MainWindow(QMainWindow):
         dlg = ReconcileDialog(self.repo, self.current_account_id, self)
         dlg.exec()
         self._on_account_selected()
+
+    def clear_reconciliation(self):
+        if self.current_account_id is None:
+            QMessageBox.information(
+                self, "Argent", "Select an account first.")
+            return
+        if QMessageBox.question(
+            self, "Argent",
+            "Mark all reconciled transactions in this account as cleared again?",
+            QMessageBox.Yes | QMessageBox.No,
+        ) == QMessageBox.Yes:
+            n = self.repo.clear_reconciled(self.current_account_id)
+            self._on_account_selected()
+            QMessageBox.information(
+                self, "Argent", f"{n} transaction(s) marked cleared.")
 
     def show_bills(self):
         dlg = BillsWindow(self.repo, self)
@@ -352,7 +393,11 @@ class MainWindow(QMainWindow):
             if cents is None:
                 QMessageBox.warning(dlg, "Argent", "Opening balance must be a number.")
                 continue
-            self.repo.add_account(name, type_, cents)
+            try:
+                self.repo.add_account(name, type_, cents)
+            except ValueError as e:
+                QMessageBox.warning(dlg, "Argent", str(e))
+                continue
             self._reload_accounts()
             return
 
@@ -362,9 +407,21 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Argent", "Select an account to delete.")
             return
         acct_id = items[0].data(0, Qt.UserRole)
+        # warn about what will be detached before confirming
+        loans = self.conn.execute(
+            "SELECT COUNT(*) AS n FROM loans WHERE account_id = ?", (acct_id,)
+        ).fetchone()["n"]
+        bills = self.conn.execute(
+            "SELECT COUNT(*) AS n FROM bills WHERE account_id = ?", (acct_id,)
+        ).fetchone()["n"]
+        warn = ""
+        if loans or bills:
+            warn = (f"\n\n{loans} loan(s) and {bills} bill(s) are linked to "
+                    "this account and will be detached (kept, but no longer "
+                    "posting to it).")
         ok = QMessageBox.question(
             self, "Argent",
-            "Delete this account and all its transactions?",
+            "Delete this account and all its transactions?" + warn,
             QMessageBox.Yes | QMessageBox.No,
         )
         if ok == QMessageBox.Yes:

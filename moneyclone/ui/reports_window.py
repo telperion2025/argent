@@ -182,8 +182,10 @@ class ReportsWindow(QDialog):
         data = self.reports.net_worth_series(n)
 
         series = QLineSeries()
-        for d in data:
-            series.append(d["month"], d["net_worth"] / 100.0)
+        for i, d in enumerate(data):
+            # x must be numeric (a category axis maps index -> month label);
+            # appending the month string directly raises TypeError
+            series.append(i, d["net_worth"] / 100.0)
         chart = QChart()
         chart.addSeries(series)
         axis_x = QBarCategoryAxis()
