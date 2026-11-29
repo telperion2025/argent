@@ -6,14 +6,46 @@ menu, every dialog field, every rule the program enforces, a hands-on
 tutorial that takes you from an empty file to a fully set-up, reconciled,
 budgeted money file, and a troubleshooting guide.*
 
-*Written for Argent V0.15.2 — detailed edition.*
+*Written for Argent V0.15.2 — detailed edition 4.*
 
-*What this edition adds over the last: a "monthly rhythm" section that
-turns the features into a routine; a guide to moving your history over
-from Microsoft Money itself; a complete catalogue of every integrity
-guard the program enforces (Appendix B); the exact starter category
-tree (Appendix A); and a tour of what lives inside a `.money` file
-(Appendix C).*
+*What this edition adds: a one-page quick start; screenshots of every
+major window (from the app's own offscreen captures); a recipes chapter
+for the awkward real-life cases (refunds, salary increases, annual
+premiums, bounced debit orders, year end); a short chapter for the
+family member who gets the support call; South African bank CSV
+vocabulary; and an honest list of what is deliberately missing (Appendix
+D).*
+
+---
+
+## Quick start (five minutes)
+
+If you read nothing else, read this.
+
+![The main window](../screenshots/01-main-window.png)
+
+1. **Open or create your file** — from the repository checkout:
+
+   ```bash
+   python3 -m moneyclone ~/Documents/finances.money
+   ```
+
+2. **Create an account**: File → New Account… → name it, pick
+   **Checking**, type today's *actual* bank balance as the opening
+   balance, OK.
+3. **Record spending**: click the account, fill the bottom form
+   (date, payee, amount, Withdrawal/Deposit), **Add**.
+4. **Prove it**: when your statement arrives, Account →
+   Reconcile Account… → type the statement balance, tick the rows you
+   see on the statement, and when the difference says **0.00** press
+   Finish Reconcile.
+5. **Back up**: File → Save Backup Copy… Do it now, before you forget.
+
+That's the whole core loop — record, reconcile, back up. Everything
+else in this manual (budgets, bills, loans, investments, reports) hangs
+off it.
+
+---
 
 ---
 
@@ -36,17 +68,20 @@ tree (Appendix A); and a tour of what lives inside a `.money` file
 15. [Backing up](#15-backing-up)
 16. [Money amounts and dates](#16-money-amounts-and-dates)
 17. [The monthly rhythm](#17-the-monthly-rhythm)
-18. [Moving from Microsoft Money](#18-moving-from-microsoft-money)
-19. [Tutorial: your first hour in Argent](#19-tutorial-your-first-hour-in-argent)
-20. [Troubleshooting](#20-troubleshooting)
-21. [Frequently asked questions](#21-frequently-asked-questions)
-22. [Glossary](#22-glossary)
+18. [Recipes: the awkward cases](#18-recipes-the-awkward-cases)
+19. [For the family tech supporter](#19-for-the-family-tech-supporter)
+20. [Moving from Microsoft Money](#20-moving-from-microsoft-money)
+21. [Tutorial: your first hour in Argent](#21-tutorial-your-first-hour-in-argent)
+22. [Troubleshooting](#22-troubleshooting)
+23. [Frequently asked questions](#23-frequently-asked-questions)
+24. [Glossary](#24-glossary)
 
 Appendices:
 
 - [A. The starter category tree](#appendix-a-the-starter-category-tree)
 - [B. Every integrity guard, catalogued](#appendix-b-every-integrity-guard-catalogued)
 - [C. Inside a .money file](#appendix-c-inside-a-money-file)
+- [D. Deliberately missing, on purpose](#appendix-d-deliberately-missing-on-purpose)
 
 ---
 
@@ -251,7 +286,7 @@ worth includes it as long as it exists.
 
 Create accounts in the order the money flows: checking first (most
 transactions reference it), then savings, then the credit card, then the
-broker. The tutorial (Section 19) does exactly this.
+broker. The tutorial (Section 21) does exactly this.
 
 ---
 
@@ -387,6 +422,8 @@ the card already was the expense).
 
 Open with **Budget → Categories…**
 
+![The Categories window](../screenshots/10-categories.png)
+
 ### The two-level structure
 
 Like Money, categories have at most two levels: a parent (*Food*) and
@@ -454,6 +491,8 @@ correct — this was a classic bug in early personal-finance apps, and
 Argent guards it.
 
 ### Step by step
+
+![The Reconcile dialog](../screenshots/09-reconcile.png)
 
 1. Select the account, then **Account → Reconcile Account…**
 2. The dialog is titled "Reconcile &lt;account&gt;". Type the
@@ -580,11 +619,43 @@ reconciliation (Section 8) is then mostly **Check All** + difference 0.00.
 
 ---
 
+### South African bank CSV vocabulary
+
+CSV export headers from South African banks are idiosyncratic — dates in
+`DD/MM/YYYY`, amounts split into separate debit and credit columns,
+payee names buried in a "description" that also carries reference
+numbers. When mapping (Section "CSV mapping" above), these are the
+typical pairings:
+
+| The bank's column header | Map it to Argent's | Notes |
+|---|---|---|
+| `Trn Date` / `Transaction Date` / `Date` | Date | Set the date order to **Day/Month-Year** |
+| `Description` / `Narrative` / `Details` | Payee (and/or Memo) | Descriptions often read `POS PURCHASE 06/11 PICK N PAY 4471`; the payee ends up with the full string — the preview shows exactly what you'll get |
+| `Amount` (one signed column) | Amount | Negative for debits in most exports — check one row in the preview |
+| `Debit` + `Credit` (two columns) | Debit / Credit | Map both; Argent combines them |
+| `Balance` | *(unmapped — Argent computes its own)* | |
+
+Two habits that prevent 90% of import trouble:
+
+1. **Always read the preview** — every column's parse is visible before
+   anything imports, and imports are atomic: a wrong mapping is
+   refused or visible, never silently wrong.
+2. **Check one known transaction** — the salary. You know its date and
+   amount; if the preview shows it correctly, the mapping is almost
+   certainly right.
+
+If the bank offers **QIF as well as CSV, prefer QIF** — it carries
+cleaner payee/category fields and no mapping step.
+
+---
+
 ## 10. Budgets
 
 **Budget → View Budget…**
 
 ### The grid
+
+![The Budget window](../screenshots/02-budget.png)
 
 Pick **month and year** at the top. The grid shows one row per
 *budgetable* category (leaf categories only) and three columns:
@@ -628,6 +699,8 @@ whenever you forget the sign conventions.
 
 **Bills → Bills & Deposits…** tracks recurring monthly items — rent,
 debit orders, insurance, a salary deposit.
+
+![The Bills & Deposits window](../screenshots/07-bills.png)
 
 ### Creating one: **New Bill / Deposit…**
 
@@ -682,6 +755,8 @@ any that didn't, and reconcile at month end as usual.
 
 **Loans → Loans…** tracks amortizing loans — a car loan, a personal loan,
 a home loan with fixed term.
+
+![The Loans window with its schedule](../screenshots/08-loans.png)
 
 ### New Loan…
 
@@ -755,6 +830,8 @@ delete by accident, restore a backup (Section 15).
 **Investing → Portfolio…** tracks securities — shares, ETFs, unit trusts —
 inside **investment-type accounts**.
 
+![The Portfolio window](../screenshots/06-portfolio.png)
+
 ### First: the account
 
 Create an **Investment** account (Section 4). Its opening balance is the
@@ -816,6 +893,8 @@ month+year for spending, year for cash flow, and month ranges
 
 ### Spending by Category (pie)
 
+![Spending by Category report](../screenshots/03-spending-by-category.png)
+
 - **What it answers:** where did the money go?
 - **Parameters:** month (or whole year).
 - **Rules:** transfers and income are excluded; withdrawals only.
@@ -826,6 +905,8 @@ month+year for spending, year for cash flow, and month ranges
 
 ### Cash Flow (grouped bars)
 
+![Cash Flow report](../screenshots/04-cash-flow.png)
+
 - **What it answers:** income vs expenses, month by month.
 - **Parameters:** year.
 - **Rules:** per calendar month, deposits into expense categories and
@@ -834,6 +915,8 @@ month+year for spending, year for cash flow, and month ranges
 - **Data tab:** Month | Income | Expenses | Net.
 
 ### Net Worth (line)
+
+![Net Worth report](../screenshots/05-net-worth.png)
 
 - **What it answers:** what am I worth, over time?
 - **Parameters:** Last 6 / 12 / 24 months.
@@ -983,7 +1066,156 @@ before opening the next.
 
 ---
 
-## 18. Moving from Microsoft Money
+## 18. Recipes: the awkward cases
+
+The reference chapters explain mechanisms. This chapter is for the
+situations that actually make someone open a manual. Each recipe states
+the right move and why it's right *for this program*.
+
+### A refund from a shop
+
+**Record it as a Deposit with the same expense category as the
+original purchase** — e.g. deposit, Pick n Pay, *Food : Groceries*.
+
+Why: expense categories sum signed amounts, so the refund *subtracts*
+from the month's spending. Budget Actual goes down by the refund,
+the spending report's Groceries slice shrinks — exactly true. Do **not**
+categorise it as income: it isn't income, and it would inflate your
+saving rate on the Cash Flow report.
+
+### A salary increase
+
+**Delete the old salary bill and create a new one** with the new
+amount (there is no edit-a-bill command; see Appendix D).
+
+The day it takes effect is the natural moment: the old bill's last
+posted occurrence stays in history (true at the old salary); the new
+bill takes over from the next occurrence. Don't edit historical
+transactions — the history was correct at the time.
+
+### An annual premium (insurance, licences, school fees paid yearly)
+
+Bills recur **monthly** — an annual item as a bill would demand payment
+every month. Two workable patterns:
+
+- **Instalments (recommended if you pay monthly anyway):** create the
+  bill with the monthly instalment the insurer collects. If they
+  collect one big debit once a year, this doesn't apply — use the
+  next option.
+- **Manual, once a year:** don't create a bill. Record the transaction
+  when it happens (or import it), categorised properly. Put the month
+  it falls due into your **monthly rhythm** step 6 (make a note in the
+  category name if you like: *Home : Insurance — Nov*). The spending
+  report will show the spike in that month, which is honest.
+
+### The bank changes the debit order date
+
+**Delete the bill; recreate it with the new day-of-month.** The already
+posted occurrences are ordinary transactions and stay. (Again: no
+edit command — see Appendix D.)
+
+### A debit order bounced / was reversed
+
+Two sub-cases:
+
+- **You paid it via Pay Selected and the bank later reversed it:**
+  right-click the posted transaction in the register → Delete
+  Transaction. The bill's next due has already rolled forward, so next
+  month happens normally. (The occurrence is "spent" from the bill's
+  perspective, but the money is back in your account and the register
+  is the truth.)
+- **You skip it on purpose this month:** select the bill → **Skip
+  Selected**. The due date rolls forward one month and no transaction
+  is written.
+
+### Correcting a categorisation mistake in old history
+
+Right-click → Edit Transaction… fixes any ordinary transaction, any
+time, reconciled or not. Reports and budget actuals recompute from the
+data, so last month's pie can be corrected today. If the wrong payee
+*memory* caused it, make the edit, then enter one more correct
+transaction for the same payee so the memory re-learns (Section 7).
+
+### Year end
+
+**There is no year-end closing process — deliberately.** Nothing needs
+"closing": budgets are per-month, reconciliation is per-statement, and
+the net-worth chart simply keeps rolling. Recommended at each year
+boundary:
+
+1. a backup named with the year (`finances-2026.money`) — your yearly
+   archive point;
+2. skim the category tree for things you never used (Section 7);
+3. glance at the Cash Flow report for the full year — the annual
+   saving rate is the single number worth knowing.
+
+### Handing the file to an accountant
+
+The `.money` file is a plain SQLite database (Appendix C) — any
+accountant (or you) can open it read-only with any SQLite tool and see
+every transaction. The Reports window's data tabs (Category | Amount,
+Month | Income | Expenses | Net, Month | Net Worth) can be transcribed
+directly into a spreadsheet.
+
+---
+
+## 19. For the family tech supporter
+
+This software was built as a gift, which means someone specific gets
+the support calls. This section is for that person. Five minutes of
+reading here saves an hour of guessing on the phone.
+
+### First questions to ask (in this order)
+
+1. **"What does the status bar say?"** — balance of the selected
+   account. If the number looks right for that account, the data is
+   probably fine and it's a display/perception issue.
+2. **"What exactly did you do just before it went wrong?"** — the app
+   refuses rather than guesses (Appendix B), so there is almost always
+   a message on screen. Ask them to read it verbatim; every message
+   this program produces is in the Troubleshooting table (Section 22).
+3. **"Can you still open the file?"** — if yes, **File → Save Backup
+   Copy…** immediately, before anything else. Now nothing that follows
+   can make it worse.
+
+### Remote diagnosis kit
+
+- **The version**: the manual header names the version the docs match;
+   `git log -1` or `grep version pyproject.toml` in the checkout.
+- **The test suite** (safe on a copy, no Qt needed for core tests):
+   `python3 run_tests.py` — a green run rules out data corruption in
+   the program logic.
+- **A single-number health check** (read-only, Section Appendix C):
+   sum of all transactions, to compare against expectations.
+- **The file itself**: a `.money` file copied via email/iCloud is a
+   complete snapshot — you can open the copy on your own Mac and see
+   exactly what they see, without touching theirs.
+
+### The repair toolkit, in order of preference
+
+1. **Edit Transaction / Delete Transaction** — most problems are one
+   row. Refusals (transfer legs, trades) always come with a message
+   naming the reason.
+2. **Clear Reconciliation** — for statement-level mistakes; nothing is
+   deleted, the whole account just goes back to "cleared" and one fresh
+   reconcile fixes it.
+3. **Restore a backup** — backups are complete files; rename over the
+   working file with Argent closed. Their cadence (Section 17, step 8)
+   determines how much is lost.
+4. **Start a fresh file with today's balances** — the honest last
+   resort; the Section 20 "fresh start" advice applies to recovery
+   too. History is nice; *correct going forward* is what matters.
+
+### Standing advice to give the user
+
+- "Reconcile and back up monthly; everything else is optional."
+- "When the app refuses, it's telling you what it needs — read the
+  box."
+- "Never edit the file with anything except Argent."
+
+---
+
+## 20. Moving from Microsoft Money
 
 If your history lives in Money (any version, including Plus Sunset),
 the road into Argent runs through QIF.
@@ -1046,7 +1278,7 @@ You do not need ten years of history in Argent. Two good options:
 
 ---
 
-## 19. Tutorial: your first hour in Argent
+## 21. Tutorial: your first hour in Argent
 
 This tutorial builds a realistic file from scratch and exercises every
 feature, including the guards. Follow it in order. Expected balances are
@@ -1260,7 +1492,7 @@ start your real file exactly the same way.
 
 ---
 
-## 20. Troubleshooting
+## 22. Troubleshooting
 
 | Symptom | Likely cause and fix |
 |---|---|
@@ -1288,7 +1520,7 @@ operations means you can always roll back.
 
 ---
 
-## 21. Frequently asked questions
+## 23. Frequently asked questions
 
 **Where is my data?**
 In the one `.money` file you started the app with. Copy it, and you've
@@ -1296,7 +1528,7 @@ copied everything: accounts, transactions, budgets, loans, bills,
 securities, prices, categories, payees.
 
 **Can I use it on two Macs?**
-Yes — but never simultaneously on a synced file (Section 20). One Mac
+Yes — but never simultaneously on a synced file (Section 22). One Mac
 at a time, sync in between.
 
 **A transfer appears in both accounts — is it double-counted?**
@@ -1344,7 +1576,7 @@ bug: run the suite and report it.
 
 ---
 
-## 22. Glossary
+## 24. Glossary
 
 | Term | Meaning |
 |---|---|
@@ -1515,3 +1747,87 @@ finance app; each has a regression test.
 
 | Guard | Why |
 |---|---|
+| Starts from the last reconciled balance, not the opening balance | Statement #2+ would never balance otherwise |
+| Clear Reconciliation only downgrades R → C | Never deletes; the redo is a fresh pass |
+| Difference shown live | You finish only at exactly 0.00 |
+
+---
+
+## Appendix C: Inside a .money file
+
+For the curious (and for your peace of mind): a `.money` file is a
+single **SQLite database** — an open, documented, thirty-year-old
+format readable by hundreds of tools. Nothing proprietary, nothing
+encrypted, nothing hidden. If Argent vanished tomorrow, your data
+would still be trivially recoverable.
+
+### The tables
+
+| Table | Holds |
+|---|---|
+| `accounts` | name, type (checking/savings/credit/investment), opening balance, archived flag |
+| `transactions` | the register: date, payee, memo, status (n/c/r), **signed integer cents**, category, transfer links, security/units/trade-kind for investments |
+| `categories` | two-level tree, income flag |
+| `payees` | names + last-category memory |
+| `splits` | split lines per transaction (category, memo, cents) |
+| `budgets` | one row per category per `YYYY-MM` |
+| `securities` | symbols |
+| `prices` | one price per security per date (integer cents) |
+| `loans`, `loan_payments` | loan terms and the payments actually made |
+| `bills` | recurring reminders, day-of-month, last-posted date |
+
+### The invariants the schema itself enforces
+
+- every amount is an **integer number of cents** — there is no rounding
+  column, no float anywhere in the money path;
+- every date is a strict `YYYY-MM-DD` string, validated at the boundary
+  before it is ever stored;
+- `status` is constrained to `n`/`c`/`r` by the database itself;
+- foreign keys are **on** (account, category, payee references), so a
+  transaction can never point at a nonexistent account;
+- transfer legs cross-link each other, which is what lets every report
+  exclude them as a pair.
+
+### Migrations
+
+Opening an older file with a newer Argent adds whatever tables/columns
+the new version needs, automatically, on open — the original V0.1 files
+still open in V0.15. The reverse direction is not guaranteed: after
+using a new version, don't go back (and you have backups — Section 15).
+
+### Looking inside (optional, safe if read-only)
+
+Any SQLite browser (or Python, which is built into macOS) can inspect
+the file while Argent is closed:
+
+```bash
+python3 -c "import sqlite3; \
+  c = sqlite3.connect('finances.money'); \
+  print(c.execute('SELECT SUM(amount_cents) FROM transactions').fetchone())"
+```
+
+That prints the signed sum of every transaction in the file — one
+number that happens to be a decent single-file health check.
+
+---
+
+## Appendix D: Deliberately missing, on purpose
+
+A list of things you might look for, won't find, and should know were
+left out consciously — with the workaround for each. (Everything here
+is a deliberate decision at the time of writing, not an oversight.)
+
+| Not in Argent | Workaround / rationale |
+|---|---|
+| **Register search or filter** | Scroll, or narrow by date via a report's data tab. (Planned for a future version.) |
+| **Transaction splits in the UI** | The database supports splits, but no window to create them yet; assign one category per transaction meanwhile. |
+| **Editing a bill or loan** | Delete and recreate — a few seconds, and history stays honest. |
+| **Account archiving** | An `archived` flag exists in the file, but no menu command yet; keep old accounts (net worth includes them) or delete them (Section 4). |
+| **Report export / printing** | The data tabs transcribe directly; the whole `.money` file is readable by any SQLite tool (Appendix C). |
+| **Automatic price downloads** | Paste or type month-end prices (Section 13); no internet, ever — by design. |
+| **Multi-currency** | One file, one currency; one file per currency if you truly need both. |
+| **Password / encryption on the file** | The file is unencrypted by design (recoverable forever); protect it with FileVault, as you protect everything else on the Mac. |
+| **Searchable payee autocomplete** | Payees are free text; the memory auto-categorises but doesn't autocomplete names yet. |
+| **Running the same file on two Macs at once** | Don't — one at a time (Section 22). |
+
+*End of manual.*
