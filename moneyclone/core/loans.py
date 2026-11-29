@@ -44,8 +44,7 @@ class Loans:
                  account_id: Optional[int] = None) -> int:
         if not name.strip():
             raise ValueError("loan name required")
-        if principal_cents <= 0:
-            raise ValueError("principal must be positive")
+        check_cents(principal_cents, "principal", positive=True)
         if annual_rate < 0:
             raise ValueError("annual rate cannot be negative")
         if term_months <= 0:
@@ -76,6 +75,8 @@ class Loans:
         row = self.conn.execute(
             "SELECT principal_cents FROM loans WHERE id = ?", (loan_id,)
         ).fetchone()
+        if row is None:
+            raise ValueError("loan not found")
         paid = self.conn.execute(
             "SELECT COALESCE(SUM(principal_cents), 0) AS s "
             "FROM loan_payments WHERE loan_id = ?",
@@ -94,6 +95,8 @@ class Loans:
         ).fetchone()
         if loan is None:
             raise ValueError("loan not found")
+        if from_payment is not None and from_payment < 1:
+            raise ValueError("from_payment must be positive")
         balance = self.balance(loan_id)
         r = loan["annual_rate"] / 12.0
         pmt = monthly_payment(loan["principal_cents"], loan["annual_rate"],
@@ -128,6 +131,8 @@ class Loans:
             number += 1
             if len(rows) > 1200:  # safety
                 break
+        if from_payment is not None:
+            rows = [r for r in rows if r["number"] >= from_payment]
         return rows
 
     # ---- Payments ------------------------------------------------------------
@@ -143,8 +148,7 @@ class Loans:
             raise ValueError("loan not found")
         check_iso_date(date_iso, "payment date")
         check_cents(amount_cents, "payment amount", positive=True)
-        if extra_principal_cents < 0:
-            raise ValueError("extra principal cannot be negative")
+        check_cents(extra_principal_cents, "extra principal")
         balance = self.balance(loan_id)
         if balance <= 0:
             raise ValueError("loan already paid off")

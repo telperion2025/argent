@@ -30,6 +30,7 @@ class Repository:
             raise ValueError("account name required")
         if type_ not in self.ACCOUNT_TYPES:
             raise ValueError(f"invalid account type: {type_!r}")
+        check_cents(start_balance_cents, "opening balance")
         try:
             cur = self.conn.execute(
                 "INSERT INTO accounts (name, type, start_balance_cents) VALUES (?, ?, ?)",
@@ -88,7 +89,8 @@ class Repository:
             "LEFT JOIN categories p ON c.parent_id = p.id ORDER BY c.income, c.name"
         ).fetchall()
 
-    def find_or_create_payee(self, name: str, category_id: Optional[int] = None) -> int:
+    def find_or_create_payee(self, name: str, category_id: Optional[int] = None,
+                             commit: bool = True) -> int:
         name = name.strip()
         if not name:
             raise ValueError("Payee name required")
@@ -99,13 +101,15 @@ class Repository:
                     "UPDATE payees SET last_category_id = ? WHERE id = ?",
                     (category_id, row["id"]),
                 )
-                self.conn.commit()
+                if commit:
+                    self.conn.commit()
             return row["id"]
         cur = self.conn.execute(
             "INSERT INTO payees (name, last_category_id) VALUES (?, ?)",
             (name, category_id),
         )
-        self.conn.commit()
+        if commit:
+            self.conn.commit()
         return cur.lastrowid
 
     def payee_last_category(self, payee_name: str) -> Optional[int]:
@@ -136,6 +140,7 @@ class Repository:
         category_id: Optional[int],
         memo: str = "",
         status: str = "n",
+        commit: bool = True,
     ) -> int:
         check_cents(amount_cents)
         # a malformed date would silently poison every report (all queries
@@ -143,24 +148,37 @@ class Repository:
         check_iso_date(date_iso, "transaction date")
         if status not in ("n", "c", "r"):
             raise ValueError(f"invalid status: {status!r}")
-        # Auto-categorize from the payee's last used category
-        if category_id is None and payee_text.strip():
-            category_id = self.payee_last_category(payee_text)
-        payee_id = None
-        if payee_text.strip():
-            payee_id = self.find_or_create_payee(payee_text, category_id)
-        cur = self.conn.execute(
-            """INSERT INTO transactions
-               (account_id, date, payee_id, payee_text, memo, status,
-                amount_cents, category_id)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-            (account_id, date_iso, payee_id, payee_text.strip(), memo, status,
-             amount_cents, category_id),
-        )
-        self.conn.commit()
+        payee_text = payee_text.strip()
+        try:
+            # Auto-categorize from the payee's last used category
+            if category_id is None and payee_text:
+                category_id = self.payee_last_category(payee_text)
+            payee_id = None
+            if payee_text:
+                payee_id = self.find_or_create_payee(
+                    payee_text, category_id, commit=False)
+            cur = self.conn.execute(
+                """INSERT INTO transactions
+                   (account_id, date, payee_id, payee_text, memo, status,
+                    amount_cents, category_id)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (account_id, date_iso, payee_id, payee_text, memo, status,
+                 amount_cents, category_id),
+            )
+        except Exception:
+            # payee creation must not survive a failed insert (e.g. bad
+            # account id). A caller driving a batch passes commit=False and
+            # owns the rollback for the whole batch.
+            if commit:
+                self.conn.rollback()
+            raise
+        if commit:
+            self.conn.commit()
         return cur.lastrowid
 
     def set_status(self, transaction_id: int, status: str) -> None:
+        if status not in ("n", "c", "r"):
+            raise ValueError(f"invalid status: {status!r}")
         self.conn.execute(
             "UPDATE transactions SET status = ? WHERE id = ?", (status, transaction_id)
         )
@@ -200,17 +218,22 @@ class Repository:
         if row["transfer_account_id"] is not None or row["security_id"] is not None:
             raise ValueError("transfers and investment trades cannot be edited here")
         payee_text = payee_text.strip()
-        payee_id = None
-        if payee_text:
-            payee_id = self.find_or_create_payee(payee_text, category_id)
-        self.conn.execute(
-            """UPDATE transactions
-               SET date = ?, payee_id = ?, payee_text = ?, memo = ?,
-                   amount_cents = ?, category_id = ?
-               WHERE id = ?""",
-            (date_iso, payee_id, payee_text, memo, amount_cents,
-             category_id, transaction_id),
-        )
+        try:
+            payee_id = None
+            if payee_text:
+                payee_id = self.find_or_create_payee(
+                    payee_text, category_id, commit=False)
+            self.conn.execute(
+                """UPDATE transactions
+                   SET date = ?, payee_id = ?, payee_text = ?, memo = ?,
+                       amount_cents = ?, category_id = ?
+                   WHERE id = ?""",
+                (date_iso, payee_id, payee_text, memo, amount_cents,
+                 category_id, transaction_id),
+            )
+        except Exception:
+            self.conn.rollback()
+            raise
         self.conn.commit()
 
     def find_category_by_path(self, path: str) -> Optional[int]:
@@ -237,38 +260,61 @@ class Repository:
         the account (same date, payee, amount) unless skip_duplicates is
         False. Returns counts."""
         imported = skipped = 0
-        for r in rows:
-            payee = (r.get("payee") or "").strip()
-            dup = None
-            if skip_duplicates:
-                dup = self.conn.execute(
-                    """SELECT 1 FROM transactions
-                       WHERE account_id = ? AND date = ? AND amount_cents = ?
-                         AND (payee_text = ? OR (payee_id IS NOT NULL AND payee_id IN
-                            (SELECT id FROM payees WHERE name = ?)))
-                       LIMIT 1""",
-                    (account_id, r["date"], r["amount_cents"], payee, payee),
-                ).fetchone()
-            if dup:
-                skipped += 1
-                continue
-            category_id = self.find_category_by_path(r.get("category") or "")
-            if category_id is None and payee:
-                category_id = self.payee_last_category(payee)
-            self.add_transaction(
-                account_id=account_id,
-                date_iso=r["date"],
-                payee_text=payee,
-                amount_cents=r["amount_cents"],
-                category_id=category_id,
-                memo=r.get("memo", ""),
-                status=r.get("status", "c"),
-            )
-            imported += 1
+        # One transaction for the whole file: a bad row rolls back every row
+        # before it, plus any payee/account side effects those rows created.
+        with self.conn:
+            for r in rows:
+                payee = (r.get("payee") or "").strip()
+                dup = None
+                if skip_duplicates:
+                    dup = self.conn.execute(
+                        """SELECT 1 FROM transactions
+                           WHERE account_id = ? AND date = ? AND amount_cents = ?
+                             AND (payee_text = ? OR (payee_id IS NOT NULL AND payee_id IN
+                                (SELECT id FROM payees WHERE name = ?)))
+                           LIMIT 1""",
+                        (account_id, r["date"], r["amount_cents"], payee, payee),
+                    ).fetchone()
+                if dup:
+                    skipped += 1
+                    continue
+                amount = r["amount_cents"]
+                target_name = (r.get("transfer") or "").strip()
+                target = (self.conn.execute(
+                    "SELECT id FROM accounts WHERE name = ?", (target_name,)
+                ).fetchone() if target_name else None)
+                target_id = target["id"] if target else None
+                if target_id is not None and target_id != account_id and amount != 0:
+                    # QIF L[Account] markers become real linked transfers.
+                    # A withdrawal leaves the imported account; a deposit
+                    # arrives in it.
+                    if amount < 0:
+                        from_id, to_id = account_id, target_id
+                    else:
+                        from_id, to_id = target_id, account_id
+                    self.add_transfer(
+                        from_id, to_id, r["date"], abs(amount),
+                        memo=r.get("memo", ""), commit=False)
+                else:
+                    category_id = self.find_category_by_path(r.get("category") or "")
+                    if category_id is None and payee:
+                        category_id = self.payee_last_category(payee)
+                    self.add_transaction(
+                        account_id=account_id,
+                        date_iso=r["date"],
+                        payee_text=payee,
+                        amount_cents=amount,
+                        category_id=category_id,
+                        memo=r.get("memo", ""),
+                        status=r.get("status", "c"),
+                        commit=False,
+                    )
+                imported += 1
         return {"imported": imported, "skipped": skipped}
 
     def add_transfer(self, from_account: int, to_account: int, date_iso: str,
-                     amount_cents: int, memo: str = "") -> tuple[int, int]:
+                     amount_cents: int, memo: str = "",
+                     commit: bool = True) -> tuple[int, int]:
         """Create a linked transfer: a withdrawal in one account and a matching
         deposit in the other. Returns (withdrawal_tx_id, deposit_tx_id)."""
         if from_account == to_account:
@@ -281,27 +327,33 @@ class Repository:
             "SELECT name FROM accounts WHERE id = ?", (to_account,)).fetchone()
         if frm is None or to is None:
             raise ValueError("transfer accounts must both exist")
-        out_id = self.conn.execute(
-            """INSERT INTO transactions
-               (account_id, date, payee_text, memo, status, amount_cents,
-                transfer_account_id)
-               VALUES (?, ?, ?, ?, 'n', ?, ?)""",
-            (from_account, date_iso, f"Transfer to {to['name']}", memo,
-             -amount_cents, to_account),
-        ).lastrowid
-        in_id = self.conn.execute(
-            """INSERT INTO transactions
-               (account_id, date, payee_text, memo, status, amount_cents,
-                transfer_account_id, transfer_pair_id)
-               VALUES (?, ?, ?, ?, 'n', ?, ?, ?)""",
-            (to_account, date_iso, f"Transfer from {frm['name']}", memo,
-             amount_cents, from_account, out_id),
-        ).lastrowid
-        self.conn.execute(
-            "UPDATE transactions SET transfer_pair_id = ? WHERE id = ?",
-            (in_id, out_id),
-        )
-        self.conn.commit()
+        try:
+            out_id = self.conn.execute(
+                """INSERT INTO transactions
+                   (account_id, date, payee_text, memo, status, amount_cents,
+                    transfer_account_id)
+                   VALUES (?, ?, ?, ?, 'n', ?, ?)""",
+                (from_account, date_iso, f"Transfer to {to['name']}", memo,
+                 -amount_cents, to_account),
+            ).lastrowid
+            in_id = self.conn.execute(
+                """INSERT INTO transactions
+                   (account_id, date, payee_text, memo, status, amount_cents,
+                    transfer_account_id, transfer_pair_id)
+                   VALUES (?, ?, ?, ?, 'n', ?, ?, ?)""",
+                (to_account, date_iso, f"Transfer from {frm['name']}", memo,
+                 amount_cents, from_account, out_id),
+            ).lastrowid
+            self.conn.execute(
+                "UPDATE transactions SET transfer_pair_id = ? WHERE id = ?",
+                (in_id, out_id),
+            )
+        except Exception:
+            if commit:
+                self.conn.rollback()
+            raise
+        if commit:
+            self.conn.commit()
         return out_id, in_id
 
     def unreconciled(self, account_id: int) -> list[sqlite3.Row]:

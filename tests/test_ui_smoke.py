@@ -175,3 +175,78 @@ class TestUISmoke(unittest.TestCase):
         win.transfer_combo.setCurrentIndex(idx)
         win.add_transaction()
         self.assertEqual(self.repo.account_balance(other), 10000)
+
+    def test_deposit_direction_reverses_transfer(self):
+        other = self.repo.add_account("Smoke Savings", "savings", 10000)
+        win = self._win()
+        win.account_tree.setCurrentItem(win._acct_items[self.acct])
+        win.payee_edit.setText("Money back")
+        win.amount_edit.setText("100")
+        win.direction.setCurrentIndex(1)  # Deposit: money arrives here
+        idx = win.transfer_combo.findData(other)
+        win.transfer_combo.setCurrentIndex(idx)
+        self.assertIn("Transfer from Smoke Savings",
+                      win.transfer_combo.currentText())
+        win.add_transaction()
+        # 10000 opening - 2500 seeded expense + 10000 deposited transfer
+        self.assertEqual(self.repo.account_balance(self.acct), 17500)
+        self.assertEqual(self.repo.account_balance(other), 0)
+
+    def test_new_account_dialog_rejects_nonfinite_amount(self):
+        from moneyclone.ui.main_window import NewAccountDialog
+        dlg = NewAccountDialog()
+        dlg.name.setText("Bad")
+        dlg.start.setText("inf")
+        self.assertIsNone(dlg.values()[2])
+        dlg.close()
+
+    def test_category_delete_guards_budget_history(self):
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QMessageBox
+        from moneyclone.core.budgets import Budgets
+        from moneyclone.ui.categories_dialog import CategoriesDialog
+        cat_id = self.repo.find_category_by_path("Food : Groceries")
+        Budgets(self.conn).set_budget(cat_id, "2026-11", 10000)
+        d = CategoriesDialog(self.repo)
+        d.tree.setCurrentItem(d._items[cat_id])
+        with patch.object(QMessageBox, "warning") as warning:
+            d.delete()
+        warning.assert_called_once()
+        self.assertIsNotNone(self.conn.execute(
+            "SELECT id FROM categories WHERE id = ?", (cat_id,)).fetchone())
+        row = next(r for r in Budgets(self.conn).budget_rows("2026-11")
+                   if r["category_id"] == cat_id)
+        self.assertEqual(row["budgeted"], 10000)
+        d.close()
+
+    def test_negative_price_warns_instead_of_crashing(self):
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QInputDialog, QMessageBox
+        from moneyclone.core.investments import Investments
+        from moneyclone.ui.portfolio_window import PortfolioWindow
+        inv = Investments(self.conn)
+        sec = inv.add_security("ACME")
+        w = PortfolioWindow(self.repo)
+        with patch.object(QInputDialog, "getItem",
+                          side_effect=[("Single price…", True), ("ACME", True)]), \
+             patch.object(QInputDialog, "getText",
+                          return_value=("-10.00", True)), \
+             patch.object(QMessageBox, "warning") as warning:
+            w.update_prices()
+        warning.assert_called_once()
+        self.assertIsNone(inv.latest_price(sec))
+        w.close()
+
+    def test_portfolio_red_colour_only_on_negative_column(self):
+        from moneyclone.core.investments import Investments
+        from moneyclone.ui.portfolio_window import PortfolioWindow
+        inv = Investments(self.conn)
+        sec = inv.add_security("LOSS")
+        inv.buy(self.invest, sec, "2026-01-05", 10, 5000)
+        inv.sell(self.invest, sec, "2026-02-05", 10, 4000)
+        w = PortfolioWindow(self.repo)
+        unrealized = w.table.item(0, 6)
+        realized = w.table.item(0, 7)
+        self.assertNotEqual(unrealized.foreground().color().name(), "#b22222")
+        self.assertEqual(realized.foreground().color().name(), "#b22222")
+        w.close()

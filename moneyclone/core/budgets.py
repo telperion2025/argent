@@ -6,6 +6,8 @@ import re
 import sqlite3
 from typing import Optional
 
+from .validate import check_cents
+
 _MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 
 
@@ -25,6 +27,7 @@ class Budgets:
     def set_budget(self, category_id: int, month: str, amount_cents: int) -> None:
         """month is 'YYYY-MM'. amount_cents <= 0 removes the budget."""
         _check_month(month)
+        check_cents(amount_cents, "budget amount")
         if amount_cents <= 0:
             self.conn.execute(
                 "DELETE FROM budgets WHERE category_id = ? AND month = ?",
@@ -72,6 +75,7 @@ class Budgets:
 
     def budget_rows(self, month: str) -> list[dict]:
         """One row per budgetable category: budgeted, actual, variance."""
+        _check_month(month)  # '2026-0' used to match both January and February
         rows = []
         for cat in self.budgeted_categories():
             b = self.conn.execute(

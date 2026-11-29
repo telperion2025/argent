@@ -1,4 +1,4 @@
-# Argent — V0.14
+# Argent — V0.15
 
 A Python clone of Microsoft Money Plus Sunset for macOS. (Formerly "Money Clone".)
 
@@ -111,6 +111,17 @@ Run the full harness (core unit tests + compile check of every source file):
 
 - `--core` runs only the stdlib unit tests under `tests/` (no Qt needed).
 - `--ui` byte-compiles all sources, catching syntax errors even without PySide6 installed.
+- V0.15 data-integrity pass: money parsing now uses `Decimal` (correct half-up
+  rounding, no `OverflowError` on `inf`/huge exponents); integer cents are
+  validated at every write boundary; transaction/price imports are atomic and
+  QIF `L[Account]` transfers become linked transfers; OFX rejects impossible
+  dates; bill posting requires an active bill's actual due date and cannot post
+  twice; budget month queries validate `YYYY-MM`; loan APIs reject missing ids
+  and honour `from_payment`; `set_status` validates its value. UI: the transfer
+  direction selector now reverses the legs (and relabels the combo), category
+  deletion guards budget/split history, negative single prices warn instead of
+  crashing, and gain/loss colouring checks each column's own sign. Added 15
+  regression tests.
 - V0.14 offscreen-Qt fixes: budget cells no longer strip commas before parsing
   (typing `R150,00` used to persist R15,000.00 — 100x too much); the reconcile
   dialog blocks `itemChanged` while loading rows and guards missing checkbox

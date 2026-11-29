@@ -94,18 +94,8 @@ class TestRepository(ArgentTestCase):
                                  self.acct)
         self.repo.add_transfer(self.other, self.acct, "2026-01-02", 7000)
 
-        self.conn.execute("UPDATE loans SET account_id = NULL WHERE account_id = ?",
-                          (self.acct,))
-        self.conn.execute("UPDATE transactions SET transfer_account_id = NULL "
-                          "WHERE transfer_account_id = ?", (self.acct,))
-        self.conn.execute("UPDATE transactions SET transfer_pair_id = NULL "
-                          "WHERE transfer_pair_id IN "
-                          "(SELECT id FROM transactions WHERE account_id = ?)",
-                          (self.acct,))
-        self.conn.execute("UPDATE bills SET account_id = NULL WHERE account_id = ?",
-                          (self.acct,))
-        self.conn.execute("DELETE FROM accounts WHERE id = ?", (self.acct,))
-        self.conn.commit()
+        # the repository handles all detaching in one production call
+        self.repo.delete_account(self.acct)
 
         self.assertEqual(len(self.repo.accounts()), 1)
         # surviving transfer leg has no dangling pair/account references

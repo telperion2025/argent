@@ -149,7 +149,9 @@ class PortfolioWindow(QDialog):
                 item = QTableWidgetItem(val)
                 if c in (3, 4, 5, 6, 7, 8):
                     item.setTextAlignment(int(Qt.AlignRight | Qt.AlignVCenter))
-                if c in (6, 7) and (h["unrealized"] < 0 or h["realized"] < 0):
+                negative = ((c == 6 and h["unrealized"] < 0)
+                            or (c == 7 and h["realized"] < 0))
+                if negative:
                     item.setForeground(QColorRed())
                 self.table.setItem(i, c, item)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
@@ -294,6 +296,9 @@ class PortfolioWindow(QDialog):
                 price = _money_to_cents(price_txt)
             except ParseError:
                 QMessageBox.warning(self, "Prices", "Price must be a number.")
+                return
+            if price < 0:
+                QMessageBox.warning(self, "Prices", "Price cannot be negative.")
                 return
             self.inv.record_price(sec["id"], _today(), price)
         else:

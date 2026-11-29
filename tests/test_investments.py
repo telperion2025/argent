@@ -45,7 +45,7 @@ class TestTrades(InvestCase):
 
     def test_market_value_and_totals(self):
         self.inv.buy(self.acct, self.sec, "2026-01-05", 10, 5000)
-        self.inv.record_price(self.acct and self.sec, "2026-01-05", 6000)
+        self.inv.record_price(self.sec, "2026-01-05", 6000)
         t = self.inv.portfolio_total()
         self.assertEqual(t["market_value"], 60000)
         self.assertEqual(t["cost"], 50000)

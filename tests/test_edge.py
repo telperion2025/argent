@@ -603,6 +603,147 @@ class TestV12Fixes(ArgentTestCase):
         self.assertIn("Unknown", r.stdout)
 
 
+class TestV15Fixes(ArgentTestCase):
+    """Regressions for the third external review (V0.15)."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo = Repository(self.conn)
+        self.acct = self.repo.add_account("Checking", "checking", 0)
+        self.other = self.repo.add_account("Savings", "savings", 0)
+
+    def test_integer_cents_enforced_at_every_boundary(self):
+        groc = self.cat_id("Groceries")
+        inv = Investments(self.conn)
+        sec = inv.add_security("X")
+        loan = Loans(self.conn).add_loan(
+            "Car", 100000, 0.10, 12, "2026-01-01", self.acct)
+        bad_calls = [
+            lambda: self.repo.add_account("Bad", "checking", 1.5),
+            lambda: Budgets(self.conn).set_budget(groc, "2026-01", 1.5),
+            lambda: Bills(self.conn).add_bill(
+                "Bad", "bill", "P", 100.5, 1, self.acct, None),
+            lambda: Loans(self.conn).add_loan(
+                "Bad", 100.5, 0.10, 12, "2026-01-01", self.acct),
+            lambda: inv.buy(self.acct, sec, "2026-01-01", 1, 1000, 0.5),
+            lambda: inv.record_price(sec, "2026-01-01", 1.5),
+            lambda: Loans(self.conn).record_payment(
+                loan, "2026-01-01", 10000, 0.5),
+        ]
+        for call in bad_calls:
+            with self.subTest(call=call):
+                with self.assertRaises(ValueError):
+                    call()
+        for table, column in (
+            ("accounts", "start_balance_cents"),
+            ("budgets", "amount_cents"),
+            ("bills", "amount_cents"),
+            ("loans", "principal_cents"),
+            ("loan_payments", "principal_cents"),
+            ("transactions", "amount_cents"),
+            ("prices", "price_cents"),
+        ):
+            types = [r["t"] for r in self.conn.execute(
+                f"SELECT typeof({column}) AS t FROM {table} "
+                f"WHERE {column} IS NOT NULL")]
+            self.assertTrue(all(t == "integer" for t in types),
+                            f"{table}.{column}: {types}")
+
+    def test_money_parser_uses_decimal_rounding_and_rejects_nonfinite(self):
+        self.assertEqual(_money_to_cents("1.005"), 101)
+        self.assertEqual(_money_to_cents("0.145"), 15)
+        for bad in ("inf", "-inf", "Infinity", "1e309", "NaN"):
+            with self.subTest(bad=bad), self.assertRaises(ImportError_):
+                _money_to_cents(bad)
+
+    def test_ofx_rejects_calendar_invalid_date(self):
+        ofx = ("<OFX><BANKTRANLIST><STMTTRN>"
+               "<DTPOSTED>20261345</DTPOSTED><TRNAMT>-1.00</TRNAMT>"
+               "<NAME>Bad Date</NAME></STMTTRN></BANKTRANLIST></OFX>")
+        with self.assertRaises(ImportError_):
+            parse_ofx(ofx)
+
+    def test_import_transactions_is_atomic(self):
+        rows = [
+            {"date": "2026-01-05", "payee": "First", "amount_cents": -100,
+             "memo": "", "category": "", "status": "c"},
+            {"date": "2026-01-06", "payee": "Second", "amount_cents": -200,
+             "memo": "", "category": "", "status": "c"},
+            {"date": "2026-02-30", "payee": "Third", "amount_cents": -300,
+             "memo": "", "category": "", "status": "c"},
+        ]
+        with self.assertRaises(ValueError):
+            self.repo.import_transactions(self.acct, rows)
+        self.assertEqual(self.repo.transactions_for(self.acct), [])
+        names = [r["name"] for r in self.conn.execute("SELECT name FROM payees")]
+        self.assertNotIn("First", names)
+        self.assertNotIn("Second", names)
+
+    def test_failed_add_transaction_does_not_leave_orphan_payee(self):
+        with self.assertRaises(Exception):
+            self.repo.add_transaction(9999, "2026-01-01", "GhostPayee",
+                                      -100, None)
+        self.assertIsNone(self.conn.execute(
+            "SELECT id FROM payees WHERE name = 'GhostPayee'").fetchone())
+
+    def test_prices_csv_is_atomic(self):
+        inv = Investments(self.conn)
+        with self.assertRaises(ValueError):
+            inv.import_prices_csv(
+                "ACME,2026-01-05,10.00\nBADROW,nope\n")
+        self.assertEqual(inv.securities(), [])
+        self.assertEqual(self.conn.execute(
+            "SELECT COUNT(*) AS n FROM prices").fetchone()["n"], 0)
+
+    def test_qif_transfer_marker_becomes_a_linked_transfer(self):
+        qif = ("!Type:Bank\nD5/1/2026\nT-100.00\nPTransfer\n"
+               "L[Savings]\n^\n")
+        rows = parse_qif(qif, "dmy")
+        self.assertEqual(rows[0]["transfer"], "Savings")
+        result = self.repo.import_transactions(self.acct, rows)
+        self.assertEqual(result, {"imported": 1, "skipped": 0})
+        txs = self.conn.execute("SELECT * FROM transactions").fetchall()
+        self.assertEqual(len(txs), 2)
+        self.assertTrue(all(t["transfer_pair_id"] is not None for t in txs))
+        self.assertEqual(self.repo.account_balance(self.acct), -10000)
+        self.assertEqual(self.repo.account_balance(self.other), 10000)
+
+    def test_bill_post_guards(self):
+        bills = Bills(self.conn)
+        bid = bills.add_bill("Rent", "bill", "L", 5000, 5, self.acct, None)
+        bills.post(bid, when=datetime.date(2026, 6, 5))
+        for when in (datetime.date(2026, 6, 5), datetime.date(2026, 6, 1)):
+            with self.subTest(when=when), self.assertRaises(ValueError):
+                bills.post(bid, when=when)
+        self.assertEqual(self.conn.execute(
+            "SELECT last_posted FROM bills WHERE id = ?", (bid,)
+        ).fetchone()["last_posted"], "2026-06-05")
+        bills.set_active(bid, False)
+        with self.assertRaises(ValueError):
+            bills.post(bid, when=datetime.date(2026, 7, 5))
+
+    def test_status_and_month_validation(self):
+        tx = self.repo.add_transaction(self.acct, "2026-01-05", "S", -100, None)
+        with self.assertRaises(ValueError):
+            self.repo.set_status(tx, "x")
+        budgets = Budgets(self.conn)
+        with self.assertRaises(ValueError):
+            budgets.budget_rows("2026-0")
+        with self.assertRaises(ValueError):
+            budgets.totals("2026-0")
+
+    def test_loan_balance_and_schedule_argument(self):
+        loans = Loans(self.conn)
+        loan = loans.add_loan("Car", 100000, 0.0, 4, "2026-01-01")
+        with self.assertRaises(ValueError):
+            loans.balance(9999)
+        self.assertEqual([r["number"] for r in loans.schedule(loan)],
+                         [1, 2, 3, 4])
+        self.assertEqual(
+            [r["number"] for r in loans.schedule(loan, from_payment=3)],
+            [3, 4])
+
+
 class TestEdgeDB(ArgentTestCase):
     def test_connect_twice_idempotent(self):
         import os

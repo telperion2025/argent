@@ -11,6 +11,7 @@ import csv
 import io
 import re
 from datetime import date as _date
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Optional
 
 
@@ -41,9 +42,18 @@ def _money_to_cents(value: str) -> int:
             v = v.replace(",", ".")
         else:
             v = v.replace(",", "")
+    # Decimal avoids binary-float surprises such as 1.005 -> 100 cents, and
+    # gives us a finite-value check instead of letting inf/1e309 escape as an
+    # uncaught OverflowError from int(round(...)).
     try:
-        cents = int(round(float(v) * 100))
-    except ValueError:
+        amount = Decimal(v)
+    except (InvalidOperation, ValueError):
+        raise ImportError_(f"Cannot parse amount: {value!r}")
+    if not amount.is_finite():
+        raise ImportError_(f"Cannot parse amount: {value!r}")
+    try:
+        cents = int((amount * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    except (InvalidOperation, OverflowError, ValueError):
         raise ImportError_(f"Cannot parse amount: {value!r}")
     return -cents if neg else cents
 
@@ -176,7 +186,12 @@ def parse_ofx(text: str) -> list[dict]:
         m = re.match(r"^(\d{4})(\d{2})(\d{2})", raw_date)
         if not m:
             raise ImportError_(f"Cannot parse OFX date: {raw_date!r}")
-        date_iso = f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+        y, mo, d = (int(g) for g in m.groups())
+        try:
+            _date(y, mo, d)  # reject 20261345 etc. before it reaches the DB
+        except ValueError:
+            raise ImportError_(f"Cannot parse OFX date: {raw_date!r}")
+        date_iso = f"{y:04d}-{mo:02d}-{d:02d}"
         amount = _money_to_cents(grab("amount"))
         # DBIT amounts are positive in OFX but are withdrawals
         ttype = grab("type").upper()

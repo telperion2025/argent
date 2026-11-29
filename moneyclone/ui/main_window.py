@@ -164,8 +164,9 @@ class MainWindow(QMainWindow):
         self.transfer_combo = QComboBox()
         self.transfer_combo.addItem("—", None)
         for a in self.repo.accounts():
-            self.transfer_combo.addItem("Transfer to " + a["name"], a["id"])
+            self.transfer_combo.addItem(self._transfer_label(a["name"]), a["id"])
         self.transfer_combo.setToolTip("Select an account to make this a transfer")
+        self.direction.currentIndexChanged.connect(self._refresh_transfer_labels)
         btn_add = QPushButton("Add")
         btn_add.clicked.connect(self.add_transaction)
         for w in (self.date_edit, self.payee_edit, self.category_combo,
@@ -177,6 +178,26 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("Ready")
 
     # ---- Slots -----------------------------------------------------------
+
+    def _transfer_label(self, account_name: str) -> str:
+        prefix = ("Transfer to " if self.direction.currentIndex() == 0
+                  else "Transfer from ")
+        return prefix + account_name
+
+    def _refresh_transfer_labels(self):
+        """Keep the transfer combo wording in sync with Deposit/Withdrawal."""
+        current = self.transfer_combo.currentData()
+        self.transfer_combo.blockSignals(True)
+        for i in range(1, self.transfer_combo.count()):
+            acct_id = self.transfer_combo.itemData(i)
+            row = self.conn.execute(
+                "SELECT name FROM accounts WHERE id = ?", (acct_id,)
+            ).fetchone()
+            if row:
+                self.transfer_combo.setItemText(i, self._transfer_label(row["name"]))
+        idx = self.transfer_combo.findData(current)
+        self.transfer_combo.setCurrentIndex(max(idx, 0))
+        self.transfer_combo.blockSignals(False)
 
     def _reload_accounts(self):
         self.account_tree.clear()
@@ -200,7 +221,7 @@ class MainWindow(QMainWindow):
         self.transfer_combo.clear()
         self.transfer_combo.addItem("—", None)
         for a in self.repo.accounts():
-            self.transfer_combo.addItem("Transfer to " + a["name"], a["id"])
+            self.transfer_combo.addItem(self._transfer_label(a["name"]), a["id"])
         idx = self.transfer_combo.findData(current)
         self.transfer_combo.setCurrentIndex(max(idx, 0))
         self.transfer_combo.blockSignals(False)
@@ -253,11 +274,18 @@ class MainWindow(QMainWindow):
         to_account = self.transfer_combo.currentData()
         try:
             if to_account is not None and to_account != self.current_account_id:
+                # Honour the Withdrawal/Deposit selector: a withdrawal leaves
+                # the selected account, a deposit arrives in it.
+                if self.direction.currentIndex() == 0:
+                    from_id, to_id = self.current_account_id, to_account
+                else:
+                    from_id, to_id = to_account, self.current_account_id
                 self.repo.add_transfer(
-                    from_account=self.current_account_id,
-                    to_account=to_account,
+                    from_account=from_id,
+                    to_account=to_id,
                     date_iso=self.date_edit.date().toString("yyyy-MM-dd"),
                     amount_cents=abs(cents),
+                    memo=payee,
                 )
                 self.transfer_combo.setCurrentIndex(0)
             elif to_account == self.current_account_id:

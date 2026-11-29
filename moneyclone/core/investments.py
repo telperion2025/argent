@@ -15,7 +15,7 @@ class Investments:
 
     # ---- Securities --------------------------------------------------------
 
-    def add_security(self, symbol: str, name: str = "") -> int:
+    def add_security(self, symbol: str, name: str = "", commit: bool = True) -> int:
         symbol = symbol.strip().upper()
         if not symbol:
             raise ValueError("security symbol required")
@@ -28,7 +28,8 @@ class Investments:
             "INSERT INTO securities (symbol, name) VALUES (?, ?)",
             (symbol, name.strip()),
         )
-        self.conn.commit()
+        if commit:
+            self.conn.commit()
         return cur.lastrowid
 
     def securities(self) -> list[sqlite3.Row]:
@@ -38,7 +39,8 @@ class Investments:
 
     # ---- Prices -------------------------------------------------------------
 
-    def record_price(self, security_id: int, date_iso: str, price_cents: int) -> None:
+    def record_price(self, security_id: int, date_iso: str, price_cents: int,
+                     commit: bool = True) -> None:
         check_iso_date(date_iso, "price date")
         check_cents(price_cents, "price")
         if price_cents < 0:
@@ -50,7 +52,8 @@ class Investments:
                DO UPDATE SET price_cents = excluded.price_cents""",
             (security_id, date_iso, price_cents),
         )
-        self.conn.commit()
+        if commit:
+            self.conn.commit()
 
     def latest_price(self, security_id: int) -> Optional[int]:
         row = self.conn.execute(
@@ -83,36 +86,39 @@ class Investments:
 
         updated = 0
         lines = [l for l in text.splitlines() if l.strip()]
-        for i, line in enumerate(lines):
-            parts = [p.strip() for p in line.split(",")]
-            if len(parts) < 2:
-                raise ValueError(f"Price row {i + 1}: expected symbol,price[,date]")
-            symbol = parts[0].upper()
-            if _is_date(parts[1]):
-                # symbol,date,price order
-                if len(parts) < 3:
-                    raise ValueError(f"Price row {i + 1}: date given but no price")
-                date_txt, price_txt = parts[1], parts[2]
-            else:
-                # symbol,price,date order (date optional)
-                price_txt = parts[1]
-                date_txt = parts[2] if len(parts) > 2 else ""
-            try:
-                price = _money_to_cents(price_txt)
-                date_iso = _parse_date(date_txt) if date_txt else today
-            except ImportError_ as e:
-                header_words = {"symbol", "price", "date", "close", "value",
-                                "name", "open", "high", "low"}
-                if (i == 0 and updated == 0
-                        and any(p.lower() in header_words for p in parts)):
-                    # a genuine "symbol,price,date"-style header row — skip it
-                    continue
-                # anything else (including a malformed first data row)
-                # is an error, not a header
-                raise ValueError(f"Price row {i + 1}: {e}") from e
-            sec_id = self.add_security(symbol)
-            self.record_price(sec_id, date_iso, price)
-            updated += 1
+        # One transaction for the whole file: a bad row must not leave earlier
+        # prices — or securities created for them — behind.
+        with self.conn:
+            for i, line in enumerate(lines):
+                parts = [p.strip() for p in line.split(",")]
+                if len(parts) < 2:
+                    raise ValueError(f"Price row {i + 1}: expected symbol,price[,date]")
+                symbol = parts[0].upper()
+                if _is_date(parts[1]):
+                    # symbol,date,price order
+                    if len(parts) < 3:
+                        raise ValueError(f"Price row {i + 1}: date given but no price")
+                    date_txt, price_txt = parts[1], parts[2]
+                else:
+                    # symbol,price,date order (date optional)
+                    price_txt = parts[1]
+                    date_txt = parts[2] if len(parts) > 2 else ""
+                try:
+                    price = _money_to_cents(price_txt)
+                    date_iso = _parse_date(date_txt) if date_txt else today
+                except (ImportError_, OverflowError) as e:
+                    header_words = {"symbol", "price", "date", "close", "value",
+                                    "name", "open", "high", "low"}
+                    if (i == 0 and updated == 0
+                            and any(p.lower() in header_words for p in parts)):
+                        # a genuine "symbol,price,date"-style header row — skip it
+                        continue
+                    # anything else (including a malformed first data row)
+                    # is an error, not a header
+                    raise ValueError(f"Price row {i + 1}: {e}") from e
+                sec_id = self.add_security(symbol, commit=False)
+                self.record_price(sec_id, date_iso, price, commit=False)
+                updated += 1
         return {"updated": updated}
 
     def delete_security_if_unused(self, security_id: int) -> bool:
@@ -135,12 +141,12 @@ class Investments:
     def _check_trade(self, account_id: int, security_id: int, date_iso: str,
                      units: float, price_cents_per_unit: int, fee_cents: int) -> None:
         check_iso_date(date_iso, "trade date")
+        check_cents(price_cents_per_unit, "price", positive=True)
+        check_cents(fee_cents, "fee")
         if fee_cents < 0:
             raise ValueError("fee cannot be negative")
         if units <= 0:
             raise ValueError("units must be positive")
-        if price_cents_per_unit <= 0:
-            raise ValueError("price must be positive")
 
     def buy(self, account_id: int, security_id: int, date_iso: str,
             units: float, price_cents_per_unit: int, fee_cents: int = 0,

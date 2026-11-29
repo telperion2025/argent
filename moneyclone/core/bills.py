@@ -6,6 +6,8 @@ import sqlite3
 from datetime import date
 from typing import Optional
 
+from .validate import check_iso_date, check_cents
+
 
 class Bills:
     def __init__(self, conn: sqlite3.Connection):
@@ -20,8 +22,7 @@ class Bills:
             raise ValueError("bill name required")
         if not (1 <= day_of_month <= 31):
             raise ValueError("day_of_month must be 1-31")
-        if amount_cents <= 0:
-            raise ValueError("amount must be positive")
+        check_cents(amount_cents, "bill amount", positive=True)
         cur = self.conn.execute(
             """INSERT INTO bills
                (name, kind, payee, amount_cents, day_of_month,
@@ -80,27 +81,39 @@ class Bills:
         return out
 
     def post(self, bill_id: int, when: Optional[date] = None) -> int:
-        """Post the bill as a transaction in its account. Returns tx id."""
+        """Post the bill's next occurrence. Returns tx id."""
         when = when or date.today()
+        if not isinstance(when, date):
+            raise ValueError("when must be a date")
         b = self.conn.execute(
             "SELECT * FROM bills WHERE id = ?", (bill_id,)).fetchone()
         if b is None:
             raise ValueError("bill not found")
+        if not b["active"]:
+            raise ValueError("bill is inactive")
         if b["account_id"] is None:
             raise ValueError("bill has no account to post to")
+        due = self.next_due(b, today=when)
+        if when != due:
+            raise ValueError(
+                f"bill is due {due.isoformat()}, not {when.isoformat()}")
         amount = -b["amount_cents"] if b["kind"] == "bill" else b["amount_cents"]
-        cur = self.conn.execute(
-            """INSERT INTO transactions
-               (account_id, date, payee_text, memo, status, amount_cents,
-                category_id)
-               VALUES (?, ?, ?, ?, 'n', ?, ?)""",
-            (b["account_id"], when.isoformat(), b["payee"] or b["name"],
-             b["name"], amount, b["category_id"]),
-        )
-        self.conn.execute(
-            "UPDATE bills SET last_posted = ? WHERE id = ?",
-            (when.isoformat(), bill_id),
-        )
+        try:
+            cur = self.conn.execute(
+                """INSERT INTO transactions
+                   (account_id, date, payee_text, memo, status, amount_cents,
+                    category_id)
+                   VALUES (?, ?, ?, ?, 'n', ?, ?)""",
+                (b["account_id"], when.isoformat(), b["payee"] or b["name"],
+                 b["name"], amount, b["category_id"]),
+            )
+            self.conn.execute(
+                "UPDATE bills SET last_posted = ? WHERE id = ?",
+                (when.isoformat(), bill_id),
+            )
+        except Exception:
+            self.conn.rollback()
+            raise
         self.conn.commit()
         return cur.lastrowid
 
@@ -112,6 +125,8 @@ class Bills:
             "SELECT * FROM bills WHERE id = ?", (bill_id,)).fetchone()
         if b is None:
             raise ValueError("bill not found")
+        if not b["active"]:
+            raise ValueError("bill is inactive")
         due = self.next_due(b, today)
         self.conn.execute(
             "UPDATE bills SET last_posted = ? WHERE id = ?",
