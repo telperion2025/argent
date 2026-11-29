@@ -108,10 +108,16 @@ class CategoriesDialog(QDialog):
         )
         if not ok:
             return
-        self.repo.conn.execute(
-            "INSERT INTO categories (name, parent_id, income) VALUES (?, NULL, ?)",
-            (name.strip(), 1 if kind == "Income" else 0),
-        )
+        try:
+            self.repo.conn.execute(
+                "INSERT INTO categories (name, parent_id, income) VALUES (?, NULL, ?)",
+                (name.strip(), 1 if kind == "Income" else 0),
+            )
+        except Exception:
+            self.repo.conn.rollback()
+            QMessageBox.warning(self, "Categories",
+                                "A category with that name already exists.")
+            return
         self.repo.conn.commit()
         self._reload()
 

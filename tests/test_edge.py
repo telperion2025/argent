@@ -561,6 +561,20 @@ class TestV12Fixes(ArgentTestCase):
         with self.assertRaises(ValueError):
             inv.import_prices_csv("ACME,55.00\nBAD ROW,nope\n")
 
+    def test_prices_csv_malformed_first_row_is_not_a_header(self):
+        # regression: a bad FIRST data row (e.g. missing date column) was
+        # silently skipped as a "header", returning updated=0 with no error
+        inv = Investments(self.conn)
+        with self.assertRaises(ValueError):
+            inv.import_prices_csv("ACME,not-a-price\n")
+
+    def test_prices_csv_real_headers_still_skipped(self):
+        inv = Investments(self.conn)
+        for header in ("symbol,date,price", "Symbol,Price,Date",
+                       "symbol,close,date"):
+            r = inv.import_prices_csv(header + "\nACME,2026-01-05,55.00\n")
+            self.assertEqual(r["updated"], 1, msg=header)
+
     def test_delete_security_if_unused(self):
         inv = Investments(self.conn)
         sec = inv.add_security("ORPHAN")
@@ -580,9 +594,11 @@ class TestV12Fixes(ArgentTestCase):
 
     def test_run_tests_rejects_unknown_flags(self):
         import subprocess, sys
+        from pathlib import Path
+        repo_root = str(Path(__file__).resolve().parents[1])
         r = subprocess.run(
             [sys.executable, "run_tests.py", "--bogus"],
-            cwd="/home/user/money-clone", capture_output=True, text=True)
+            cwd=repo_root, capture_output=True, text=True)  # portable root
         self.assertEqual(r.returncode, 2)
         self.assertIn("Unknown", r.stdout)
 

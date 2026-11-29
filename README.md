@@ -98,6 +98,17 @@ Run the full harness (core unit tests + compile check of every source file):
 
 - `--core` runs only the stdlib unit tests under `tests/` (no Qt needed).
 - `--ui` byte-compiles all sources, catching syntax errors even without PySide6 installed.
+- V0.13: portability + CI. The flag-rejection test now derives the repo root
+  from __file__ (was a hardcoded path — the suite was red on a clean
+  checkout). GitHub Actions workflow runs the whole harness on every push,
+  with PySide6 installed and QT_QPA_PLATFORM=offscreen. New
+  tests/test_ui_smoke.py: offscreen Qt smoke tests that construct every
+  window and dialog and exercise form entry (skips where PySide6 is
+  absent, runs in CI). Negative net-worth chart axis fixed (portfolio's
+  logic adopted). Prices CSV: only genuine header rows are skipped — a
+  malformed first data row is now an error. Trade failure cleanup only
+  deletes a security created by the failed attempt. add_root handles
+  duplicate names.
 - V0.12 second-review fixes: chart Y axes get explicit data-derived ranges
   (previously the default 0-10 could clip values); budget edits update the
   model in place instead of a mid-commit reload; failed trades no longer

@@ -199,7 +199,7 @@ class ReportsWindow(QDialog):
         lo, hi = min(vals), max(vals)
         if lo == hi:
             lo, hi = lo - 10, hi + 10
-        axis_y.setRange(lo * 1.05 if lo > 0 else lo * 0.95,
+        axis_y.setRange(lo * 0.95 if lo > 0 else lo * 1.05,
                         hi * 1.05 if hi > 0 else hi * 0.95)
         chart.addAxis(axis_y, Qt.AlignLeft)
         series.attachAxis(axis_y)

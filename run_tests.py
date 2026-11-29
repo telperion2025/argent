@@ -7,10 +7,11 @@ Runs the full suite in one command:
     python3 run_tests.py --core     # core unit tests only
     python3 run_tests.py --ui       # UI compile check only
 
-The core tests are stdlib-only unittest (they need no Qt). The second phase
-only BYTE-COMPILES every source file: it catches syntax errors where
-PySide6 is not installed, but it does NOT run or regression-test any UI
-code. UI behaviour must be verified by running the app.
+The core tests are stdlib-only unittest. The suite includes offscreen UI
+smoke tests (tests/test_ui_smoke.py) that skip cleanly where PySide6 is
+missing and construct every window/dialog where it is installed (CI).
+The second phase only BYTE-COMPILES every source file: it catches syntax
+errors without PySide6 but is NOT a UI test.
 """
 
 from __future__ import annotations

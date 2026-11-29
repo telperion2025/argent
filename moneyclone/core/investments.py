@@ -101,9 +101,14 @@ class Investments:
                 price = _money_to_cents(price_txt)
                 date_iso = _parse_date(date_txt) if date_txt else today
             except ImportError_ as e:
-                if i == 0 and updated == 0 and not _is_date(date_txt):
-                    # a standard "symbol,date,price" header row — skip it
+                header_words = {"symbol", "price", "date", "close", "value",
+                                "name", "open", "high", "low"}
+                if (i == 0 and updated == 0
+                        and any(p.lower() in header_words for p in parts)):
+                    # a genuine "symbol,price,date"-style header row — skip it
                     continue
+                # anything else (including a malformed first data row)
+                # is an error, not a header
                 raise ValueError(f"Price row {i + 1}: {e}") from e
             sec_id = self.add_security(symbol)
             self.record_price(sec_id, date_iso, price)

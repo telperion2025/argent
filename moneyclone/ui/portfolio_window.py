@@ -240,8 +240,10 @@ class PortfolioWindow(QDialog):
                 QMessageBox.warning(dlg, "Portfolio", "Enter valid numbers.")
                 continue
             sec_id = vals["security_id"]
+            created_now = False
             if vals["new_symbol"]:
                 sec_id = self.inv.add_security(vals["new_symbol"], "")
+                created_now = True
             if sec_id is None:
                 QMessageBox.warning(dlg, "Portfolio", "Choose or enter a security.")
                 continue
@@ -254,7 +256,10 @@ class PortfolioWindow(QDialog):
                     self.inv.sell(account["id"], sec_id, _today(), units, price, fee)
             except ValueError as e:
                 QMessageBox.warning(dlg, "Portfolio", str(e))
-                self.inv.delete_security_if_unused(sec_id)
+                # only clean up a security THIS attempt created; a
+                # pre-existing (even if unused) one must survive
+                if created_now:
+                    self.inv.delete_security_if_unused(sec_id)
                 continue
             # also record the traded price
             if kind != "dividend":
