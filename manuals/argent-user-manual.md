@@ -6,7 +6,14 @@ menu, every dialog field, every rule the program enforces, a hands-on
 tutorial that takes you from an empty file to a fully set-up, reconciled,
 budgeted money file, and a troubleshooting guide.*
 
-*Written for Argent V0.15.2.*
+*Written for Argent V0.15.2 — detailed edition.*
+
+*What this edition adds over the last: a "monthly rhythm" section that
+turns the features into a routine; a guide to moving your history over
+from Microsoft Money itself; a complete catalogue of every integrity
+guard the program enforces (Appendix B); the exact starter category
+tree (Appendix A); and a tour of what lives inside a `.money` file
+(Appendix C).*
 
 ---
 
@@ -28,10 +35,18 @@ budgeted money file, and a troubleshooting guide.*
 14. [Reports](#14-reports)
 15. [Backing up](#15-backing-up)
 16. [Money amounts and dates](#16-money-amounts-and-dates)
-17. [Tutorial: your first hour in Argent](#17-tutorial-your-first-hour-in-argent)
-18. [Troubleshooting](#18-troubleshooting)
-19. [Frequently asked questions](#19-frequently-asked-questions)
-20. [Glossary](#20-glossary)
+17. [The monthly rhythm](#17-the-monthly-rhythm)
+18. [Moving from Microsoft Money](#18-moving-from-microsoft-money)
+19. [Tutorial: your first hour in Argent](#19-tutorial-your-first-hour-in-argent)
+20. [Troubleshooting](#20-troubleshooting)
+21. [Frequently asked questions](#21-frequently-asked-questions)
+22. [Glossary](#22-glossary)
+
+Appendices:
+
+- [A. The starter category tree](#appendix-a-the-starter-category-tree)
+- [B. Every integrity guard, catalogued](#appendix-b-every-integrity-guard-catalogued)
+- [C. Inside a .money file](#appendix-c-inside-a-money-file)
 
 ---
 
@@ -236,7 +251,7 @@ worth includes it as long as it exists.
 
 Create accounts in the order the money flows: checking first (most
 transactions reference it), then savings, then the credit card, then the
-broker. The tutorial (Section 17) does exactly this.
+broker. The tutorial (Section 19) does exactly this.
 
 ---
 
@@ -904,7 +919,134 @@ typed minus signs are honoured to match the selector.
 
 ---
 
-## 17. Tutorial: your first hour in Argent
+## 17. The monthly rhythm
+
+Features are easy; habits are the hard part. This section sequences
+everything into the routine Argent was designed around. Money's own
+workflow, adapted.
+
+### Daily (30 seconds)
+
+- Type the day's card/cash spending into the account's entry form, or
+  import nothing yet — just record as you go. The payee memory means
+  most rows need only date, payee, amount, Add.
+- Anything you're unsure about, type a memo. Future-you reconciling at
+  month end will thank you.
+
+### Weekly (5 minutes)
+
+- **File → Import…** the week's bank statement into the matching
+  account (dedup on — overlapping weeks are harmless).
+- Scan the preview for payees the bank mangles (card machine names);
+  fix categories via Edit Transaction on the strays. The payee memory
+  learns each fix.
+- Enter any transfers you made (card payment, savings sweep) — remember
+  the Transfer selector, so they don't pollute spending.
+
+### Monthly (30–45 minutes, the heart of it)
+
+1. **Bills → Bills & Deposits…** — reconcile the reminder list against
+   reality: **Pay** what went off, **Skip** what didn't (bounced debit
+   orders happen), **New** for anything new (insurance repriced).
+2. **File → Import…** the final statement of the month.
+3. **Account → Reconcile Account…** for each active account: statement
+   balance in, Check All, untick strays, difference **0.00**, Finish.
+4. **Loans → Loans…** — Record Payment for the bond/car (extra
+   principal if you're ahead of schedule; the schedule shortens live).
+5. **Investing → Portfolio…** — Update Prices for your holdings (paste
+   the month-end CSV). Net worth now reflects reality.
+6. **Budget → View Budget…** — read last month's variance; **Copy
+   Previous Month's Budgets** into the new month; adjust.
+7. **Reports → Reports…** — three questions: did spending match the
+   pie? is net income (saving rate) positive and stable? is net worth
+   on the line you expect?
+8. **File → Save Backup Copy…** — name it with the month
+   (`finances-2026-11.money`). A reconciled month is now set in stone.
+
+### Yearly
+
+- Annual subscriptions/policies: create bills for them even though
+  they fire once a year — the day-of-month reminder keeps them from
+  surprising you.
+- Re-read Insurance and Bank Charges categories for creep; prune the
+  category tree of things you never use.
+- Archive old statement files; keep the `.money` backups forever
+  (they're small).
+
+### If you fall behind
+
+Don't binge-reconcile three months in one sitting. Do one month per
+session, in order: each statement needs its own reconciliation pass so
+the "last reconciled balance" chain stays intact. The difference
+arithmetic does the checking; your job is just to close one statement
+before opening the next.
+
+---
+
+## 18. Moving from Microsoft Money
+
+If your history lives in Money (any version, including Plus Sunset),
+the road into Argent runs through QIF.
+
+### Exporting from Money
+
+In Money: **File → Export**, choose *Loose QIF*, pick the account and
+the date range, and save the file. Repeat per account. Money's QIF
+carries dates, amounts, payees, memos, categories and — importantly —
+transfers marked as `[Other Account]`.
+
+### Importing into Argent
+
+Per account, in date order:
+
+1. **Create the account first** with an opening balance of `0.00` —
+   the QIF history *is* the balance history.
+2. Create every account that transfers reference **before** importing
+   a file that contains `[Their]` markers (Section 6): transfers are
+   linked to accounts by name, and a missing name refuses the import
+   with the account's name in the message.
+3. **File → Import…**, choose the account, pick the QIF, choose the
+   day/month date order (Money exports US-style `m/d/yyyy` unless you
+   changed it — check one date in the preview!), leave dedup on, Import.
+4. Repeat for each account. Re-imports are safe (dedup).
+
+### Category mapping
+
+Money categories import by name against your tree (`Parent : Child`).
+Two notes:
+
+- match names before you import: if Money says `Dining` and Argent says
+  `Food : Dining Out`, either rename in Budget → Categories… first, or
+  accept an "Uncategorized" slice and fix rows afterwards;
+- the starter tree (Appendix A) is deliberately close to Money's
+  defaults, so most names line up.
+
+### What will not carry over
+
+- **Investment prices:** trades come across if your QIF includes
+  investment accounts (units/price in Money's Invst format — Argent
+  refuses unsupported QIF types rather than guessing); prices you
+  re-enter via Update Prices.
+- **Loans:** re-create them in Loans → Loans… with the original terms;
+  record the payments already made, or simply record the balance going
+  forward from today (enter one "payment" of the current balance if you
+  want it closed to schedule from here).
+- **Bills:** re-create the recurring reminders; a few minutes each.
+
+### Splitting the difference (the honest advice)
+
+You do not need ten years of history in Argent. Two good options:
+
+- **Full import** — everything above, worth it if you genuinely query
+  history.
+- **Fresh start** — create accounts with *today's* opening balances,
+  reconcile the first statement, and let the old Money file sit
+  untouched as an archive. Most people choose this after seeing how
+  much of old history they never look at.
+
+---
+
+## 19. Tutorial: your first hour in Argent
 
 This tutorial builds a realistic file from scratch and exercises every
 feature, including the guards. Follow it in order. Expected balances are
@@ -940,7 +1082,7 @@ direction) and press **Add** for each row:
 | today − 5 | Shell | 900.00 | Withdrawal | Transport : Fuel |
 | today − 3 | Spar | 210.55 | Withdrawal | *(leave blank — watch it auto-fill)* |
 | today − 2 | Salary Co | 28,000.00 | Deposit | Income : Salary |
-| today | Netflix | 99.00 | Withdrawal | Entertainment : Subscriptions |
+| today | Netflix | 99.00 | Withdrawal | Entertainment |
 
 The *Spar* row shows the flip side of **payee memory**: Spar is a
 *different* payee from Pick n Pay, so its category stays blank (new
@@ -981,7 +1123,7 @@ Balances: current **R37,150.05** (or R36,050.05), savings
 
 Then **Budget → View Budget…**, pick this month, and type into
 Budgeted cells (click a cell, type, Enter): Groceries `4,000`, Fuel
-`2,500`, Subscriptions `300`, and under Income: Salary `28,000`.
+`2,500`, Entertainment `300`, and under Income: Salary `28,000`.
 Actual/Variance fill in as you type.
 
 Now spend more on purpose: enter a grocery transaction of R500.00
@@ -995,7 +1137,7 @@ appears instantly — that's your monthly rhythm.
 ### Step 5 — The credit card
 
 Select `VISA Card` and enter: payee `Webers`, amount 740.00,
-**Withdrawal**, category `Food : Dining out`. The balance drops to
+**Withdrawal**, category `Food : Dining Out`. The balance drops to
 **−R3,940.00** (you owe more).
 
 Pay the card: select `ABSA Current`, payee `Card payment`, amount
@@ -1118,7 +1260,7 @@ start your real file exactly the same way.
 
 ---
 
-## 18. Troubleshooting
+## 20. Troubleshooting
 
 | Symptom | Likely cause and fix |
 |---|---|
@@ -1146,7 +1288,7 @@ operations means you can always roll back.
 
 ---
 
-## 19. Frequently asked questions
+## 21. Frequently asked questions
 
 **Where is my data?**
 In the one `.money` file you started the app with. Copy it, and you've
@@ -1154,7 +1296,7 @@ copied everything: accounts, transactions, budgets, loans, bills,
 securities, prices, categories, payees.
 
 **Can I use it on two Macs?**
-Yes — but never simultaneously on a synced file (Section 18). One Mac
+Yes — but never simultaneously on a synced file (Section 20). One Mac
 at a time, sync in between.
 
 **A transfer appears in both accounts — is it double-counted?**
@@ -1202,7 +1344,7 @@ bug: run the suite and report it.
 
 ---
 
-## 20. Glossary
+## 22. Glossary
 
 | Term | Meaning |
 |---|---|
@@ -1226,3 +1368,150 @@ bug: run the suite and report it.
 | **Variance** | Budget vs actual: expenses budget−actual, income actual−budget |
 | **Dedup** | The import guard that skips rows exactly matching existing transactions |
 | **Atomic** | All-or-nothing: an operation either fully happens or not at all |
+
+---
+
+## Appendix A: The starter category tree
+
+Every new money file is seeded with this tree (the exact names — rename
+freely, but imports match by these names). A category with children is
+a parent: it organises, but only the **leaves** can be assigned,
+budgeted or receive history.
+
+**Expense categories**
+
+```
+Expenses                    (parent)
+  Bank Charges
+  Entertainment             (leaf — has no children, so it can be
+                             assigned directly; add children like
+                             Subscriptions if you want finer control)
+  Food
+  Health
+  Home
+  Personal
+  Transport
+  Uncategorized
+Food
+  Dining Out
+  Groceries
+Home
+  Insurance
+  Rent/Mortgage
+  Utilities
+Transport
+  Fuel
+  Vehicle
+```
+
+**Income categories**
+
+```
+Income                      (parent)
+  Interest Income
+  Other Income
+  Salary
+```
+
+Two-level maximum, like Money. The `Expenses` parents exist so you can
+hang new children (`Expenses : Gifts`) without crowding the top level;
+the `Food :`, `Home :` and `Transport :` groups exist because those are
+where the monthly money actually goes.
+
+---
+
+## Appendix B: Every integrity guard, catalogued
+
+Argent's design philosophy: *the program refuses, it never guesses.*
+This is the complete catalogue of what it will not do, in the order you
+might meet it. Each of these was once a real bug in some personal
+finance app; each has a regression test.
+
+### Accounts
+
+| Refusal | Why |
+|---|---|
+| Duplicate account name | Two accounts with the same name would make transfer targets ambiguous |
+| Empty account name | |
+| Invalid account type | Only the four types exist |
+| Deleting an account | Allowed, but warns first: transactions go with it; loans/bills detach and survive; transfer legs in *other* accounts survive as plain rows |
+
+### Transactions
+
+| Refusal | Why |
+|---|---|
+| Invalid date (`2026-02-30`, `20260115`, `2026-W03-1`) | Every report compares ISO date strings; a malformed date silently poisons months |
+| Non-integer cents | Money is stored as exact integer cents; floats would drift |
+| Invalid status (only blank/C/R allowed) | Status drives reconciliation math |
+| Editing a transfer leg | One side would silently disagree with the other |
+| Editing an investment trade | Holdings/gains are derived from trades |
+| Zero/negative transfer amount | Direction carries the sign |
+| Transfer to the same account | Meaningless; refused outright |
+
+### Transfers and deletion
+
+| Behaviour | Why |
+|---|---|
+| Deleting one transfer leg leaves the other as a plain transaction | The survivor must not dangle; it's yours to keep or delete |
+| Account deletion unlinks transfer pairs crossing the boundary | Otherwise the survivor references a deleted row |
+
+### Import (all-or-nothing: one bad row refuses the whole file)
+
+| Refusal | Why |
+|---|---|
+| Unparseable amounts (`abc`, `1e999`) | Exact Decimal parsing; infinity/huge exponents rejected, not silently stored |
+| Impossible OFX dates (`20261345`) | See dates, above |
+| QIF transfer to a missing account | A transfer to nowhere corrupts both balances; create the account first |
+| QIF transfer to the imported account itself | Self-transfer is refused in the manual flow too |
+| QIF record with `T` but no `D` (or vice versa) | A money movement without a date (or vice versa) is unusable |
+| Unsupported QIF types (`!Type:Invst`) | Refused rather than half-imported |
+
+### Bills
+
+| Refusal | Why |
+|---|---|
+| Posting an occurrence that was already paid | The double-posted debit order — the classic silent corruption |
+| Posting at any date other than the next due date | `last_posted` must never regress, or occurrences get skipped |
+| Posting an inactive bill | Deactivated means deactivated |
+| Bill with no account | Nothing to post to |
+| Day-of-month outside 1–31 | Clamped to month ends when the day doesn't exist |
+
+### Loans
+
+| Refusal | Why |
+|---|---|
+| Payment below the month's interest | The balance would *grow* while "paying" |
+| Payment larger than payoff | **Capped at the exact payoff** (interest + balance): the excess would otherwise vanish from the account with no record |
+| Payment on a paid-off loan | Nothing left to pay |
+| Negative principal/rate/term | Nonsense input |
+| Impossible start date | Dates, above |
+| Unknown loan id | APIs refuse rather than silently doing nothing |
+
+### Investments
+
+| Refusal | Why |
+|---|---|
+| Selling more units than held (per account) | Negative holdings would poison average-cost basis forever |
+| Zero/negative units or price; negative fee | Trades must be real |
+| Negative price on manual update | A negative valuation breaks net worth |
+| Prices CSV: malformed first data row | Treated as an error, not silently skipped as a "header" |
+| Bad price row in a CSV batch | Whole batch refused, securities created for earlier rows removed |
+
+### Budgets
+
+| Refusal | Why |
+|---|---|
+| Month not `YYYY-MM` (`2026-1`, `2026-0`) | The month string is matched by prefix everywhere; a sloppy month matches the wrong rows |
+| Copying a month onto itself | Would wipe the budget lines before re-reading them |
+
+### Categories
+
+| Refusal | Why |
+|---|---|
+| Deleting a category in use (transactions, splits, budgets, payee memories, bills, subcategories) | History would orphan; the message lists what blocks you |
+| Duplicate names at the same level | Category matching is by name |
+
+### Reconciliation
+
+| Guard | Why |
+|---|---|
