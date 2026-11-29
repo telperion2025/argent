@@ -284,7 +284,18 @@ class Repository:
                     "SELECT id FROM accounts WHERE name = ?", (target_name,)
                 ).fetchone() if target_name else None)
                 target_id = target["id"] if target else None
-                if target_id is not None and target_id != account_id and amount != 0:
+                if target_name and (target_id is None
+                                    or target_id == account_id):
+                    # A QIF L[Account] marker whose target does not exist (or
+                    # points at the imported account itself) must not sink
+                    # silently into a plain transaction.
+                    if target_id is None:
+                        raise ValueError(
+                            f"Transfer account {target_name!r} does not exist. "
+                            "Create the account first, then import.")
+                    raise ValueError(
+                        f"Cannot transfer to and from {target_name!r}.")
+                if target_id is not None and amount != 0:
                     # QIF L[Account] markers become real linked transfers.
                     # A withdrawal leaves the imported account; a deposit
                     # arrives in it.

@@ -62,6 +62,28 @@ class TestRepository(ArgentTestCase):
         self.assertEqual(first, {"imported": 1, "skipped": 0})
         self.assertEqual(second, {"imported": 0, "skipped": 1})
 
+    def test_import_transfer_unknown_account_rejected(self):
+        # regression: L[Nowhere] used to sink silently into a plain tx
+        rows = [{"date": "2026-01-05", "payee": "Move", "amount_cents": 700,
+                 "memo": "", "category": "", "status": "c", "transfer": "Nowhere"}]
+        with self.assertRaises(ValueError) as cm:
+            self.repo.import_transactions(self.acct, rows)
+        self.assertIn("Nowhere", str(cm.exception))
+        # atomic: nothing was imported, no payee side effect survived
+        self.assertEqual(self.conn.execute(
+            "SELECT COUNT(*) FROM transactions").fetchone()[0], 0)
+        self.assertEqual(self.conn.execute(
+            "SELECT COUNT(*) FROM payees").fetchone()[0], 0)
+
+    def test_import_transfer_to_self_rejected(self):
+        rows = [{"date": "2026-01-05", "payee": "Move", "amount_cents": 700,
+                 "memo": "", "category": "", "status": "c",
+                 "transfer": "Checking"}]
+        with self.assertRaises(ValueError):
+            self.repo.import_transactions(self.acct, rows)
+        self.assertEqual(self.conn.execute(
+            "SELECT COUNT(*) FROM transactions").fetchone()[0], 0)
+
     def test_import_category_path_and_payee_memory(self):
         rows = [{"date": "2026-01-05", "payee": "Spar", "amount_cents": -1200,
                  "memo": "", "category": "Food : Groceries", "status": "c"}]

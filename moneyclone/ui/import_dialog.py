@@ -214,8 +214,17 @@ class ImportDialog(QDialog):
                 self, "Import", "Choose a file with transactions to import first."
             )
             return
-        result = self.repo.import_transactions(
-            account_id, self._rows, skip_duplicates=self.dedup_check.isChecked())
+        try:
+            result = self.repo.import_transactions(
+                account_id, self._rows,
+                skip_duplicates=self.dedup_check.isChecked())
+        except (ValueError, ImportError_) as e:
+            QMessageBox.warning(
+                self, "Import",
+                f"Nothing was imported:\n{e}\n\n"
+                "Fix the problem and import again (the whole file "
+                "is imported in one step).")
+            return
         QMessageBox.information(
             self, "Import",
             f"Imported {result['imported']} transactions "

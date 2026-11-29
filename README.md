@@ -1,4 +1,4 @@
-# Argent — V0.15
+# Argent — V0.15.1
 
 A Python clone of Microsoft Money Plus Sunset for macOS. (Formerly "Money Clone".)
 
@@ -111,6 +111,10 @@ Run the full harness (core unit tests + compile check of every source file):
 
 - `--core` runs only the stdlib unit tests under `tests/` (no Qt needed).
 - `--ui` byte-compiles all sources, catching syntax errors even without PySide6 installed.
+- V0.15.1: a QIF `L[Account]` marker naming an account that does not exist (or
+  the imported account itself) now aborts the import with a clear error instead
+  of silently becoming a plain transaction; the import dialog shows the error
+  instead of crashing. Two regression tests added.
 - V0.15 data-integrity pass: money parsing now uses `Decimal` (correct half-up
   rounding, no `OverflowError` on `inf`/huge exponents); integer cents are
   validated at every write boundary; transaction/price imports are atomic and
