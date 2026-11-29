@@ -1,405 +1,914 @@
 # Argent — User Manual
 
 *Argent is a personal finance manager for macOS, modelled on Microsoft Money
-Plus Sunset. This manual covers everything the app can do, ending with a
-hands-on tutorial that takes you from an empty file to a fully set-up,
-reconciled, budgeted money file.*
+Plus Sunset. This manual covers everything the app can do, in depth: every
+menu, every dialog field, every rule the program enforces, a hands-on
+tutorial that takes you from an empty file to a fully set-up, reconciled,
+budgeted money file, and a troubleshooting guide.*
+
+*Written for Argent V0.15.2.*
 
 ---
 
 ## Contents
 
-1. [Starting Argent](#1-starting-argent)
-2. [The main window](#2-the-main-window)
-3. [Accounts](#3-accounts)
-4. [Transactions and the register](#4-transactions-and-the-register)
-5. [Transfers between accounts](#5-transfers-between-accounts)
-6. [Categories and payees](#6-categories-and-payees)
-7. [Reconciliation](#7-reconciliation)
-8. [Importing bank statements](#8-importing-bank-statements)
-9. [Budgets](#9-budgets)
-10. [Bills and deposits](#10-bills-and-deposits)
-11. [Loans](#11-loans)
-12. [Investments](#12-investments)
-13. [Reports](#13-reports)
-14. [Backing up](#14-backing-up)
-15. [Money amounts and dates](#15-money-amounts-and-dates)
-16. [Tutorial: your first hour in Argent](#16-tutorial-your-first-hour-in-argent)
-17. [Frequently asked questions](#17-frequently-asked-questions)
+1. [Quick reference](#1-quick-reference)
+2. [Starting Argent](#2-starting-argent)
+3. [The main window](#3-the-main-window)
+4. [Accounts](#4-accounts)
+5. [Transactions and the register](#5-transactions-and-the-register)
+6. [Transfers between accounts](#6-transfers-between-accounts)
+7. [Categories and payees](#7-categories-and-payees)
+8. [Reconciliation](#8-reconciliation)
+9. [Importing bank statements](#9-importing-bank-statements)
+10. [Budgets](#10-budgets)
+11. [Bills and deposits](#11-bills-and-deposits)
+12. [Loans](#12-loans)
+13. [Investments](#13-investments)
+14. [Reports](#14-reports)
+15. [Backing up](#15-backing-up)
+16. [Money amounts and dates](#16-money-amounts-and-dates)
+17. [Tutorial: your first hour in Argent](#17-tutorial-your-first-hour-in-argent)
+18. [Troubleshooting](#18-troubleshooting)
+19. [Frequently asked questions](#19-frequently-asked-questions)
+20. [Glossary](#20-glossary)
 
 ---
 
-## 1. Starting Argent
+## 1. Quick reference
 
-Argent keeps everything in a single data file ending in `.money` — a
-plain SQLite database. The file is created automatically the first time you
-run the app, so all you need is a name and a place for it:
+| I want to… | Do this |
+|---|---|
+| Enter a transaction | Select the account; fill the bottom form (date, payee, amount, Withdrawal/Deposit); **Add** |
+| Fix a mistake | Right-click the register row → **Edit Transaction…** |
+| Delete a transaction | Right-click the register row → **Delete Transaction** |
+| Move money between accounts | Same form, but pick the other account in the **Transfer** selector |
+| Prove I match the bank | **Account → Reconcile Account…** |
+| Bring in bank history | **File → Import…** |
+| Plan my spending | **Budget → View Budget…** |
+| Automate debit orders / salary | **Bills → Bills & Deposits…** |
+| Track a car loan or bond | **Loans → Loans…** |
+| Track shares/unit trusts | **Investing → Portfolio…** (on an investment account) |
+| See the whole picture | **Reports → Reports…** |
+| Make a safety copy | **File → Save Backup Copy…** |
+
+Every window also closes with the standard **Esc** key; every dialog's
+default button activates with **Return**. These are the usual macOS/Qt
+conventions.
+
+---
+
+## 2. Starting Argent
+
+### What a money file is
+
+Argent keeps everything — accounts, transactions, budgets, loans, bills,
+securities, prices — in a single data file ending in `.money`. The file is a
+plain SQLite database:
+
+- it is created automatically the first time you name it;
+- copying that one file is a *complete* backup of all your data;
+- opening an older file written by an earlier version of Argent migrates it
+  automatically (new tables and columns are added on open).
+
+### Launching
+
+From the repository checkout:
 
 ```bash
-cd argent                      # the repository checkout
-pip install PySide6            # once
+cd argent          # the repository root (the package is moneyclone/)
+pip install PySide6
 python3 -m moneyclone ~/Documents/finances.money
 ```
 
-If you installed the package (`pip install .`), you can start it with:
+Or, if you installed the package (`pip install .`):
 
 ```bash
 argent ~/Documents/finances.money
 ```
 
+Argent has no preferences file and no hidden state: give it the same file
+path every time and you get the same money file. There is deliberately no
+"recent files" list — the file *is* the document.
+
 > **Tip:** keep the `.money` file somewhere that is backed up (Documents,
-> iCloud Drive, Dropbox). Copying that one file is a complete backup of all
-> your data. See [Backing up](#14-backing-up).
+> iCloud Drive, Dropbox). Because sync services upload file *snapshots*,
+> close Argent before walking away from the Mac if the file is synced —
+> see [Troubleshooting](#18-troubleshooting).
+
+### What is intentionally absent
+
+- **No bank connection.** Argent never talks to the internet. Statements
+  arrive as files you import (Section 9). This matches how Money Plus
+  Sunset itself was used after Microsoft retired its online services, and
+  it is a permanent design decision, not a missing feature.
+- **No multi-currency.** One file, one money unit. Amounts are numbers;
+  you decide what currency the file means. (In practice: a South African
+  file means rand everywhere.)
+- **No "remember me" of anything beyond the file itself** — no cloud
+  accounts, no telemetry, nothing transmitted.
 
 ---
 
-## 2. The main window
+## 3. The main window
 
-The window is divided into three areas:
+The window is titled **Argent** and divides into three areas.
 
-- **Account tree (left):** every account, grouped by type, with its current
-  balance. Click an account to display it.
-- **Register (right, top):** the account's transactions in a grid —
-  number, date, payee, category, memo, status, deposit, withdrawal and a
-  running balance.
-- **Entry form (bottom):** type a transaction directly into the selected
-  account without opening any dialog.
+### The account tree (left, "Accounts")
 
-The **menu bar** organises everything else:
+A single-column list of every account, sorted by name. Selecting an
+account loads it into the register; the account's name and type appear as
+the big bold heading above the register, and its balance appears in the
+**status bar** at the bottom of the window. When no account is selected
+the heading reads "Select an account".
 
-| Menu | What's in it |
+The tree is 240 pixels wide on the left, matching Money's blue sidebar in
+spirit. It refreshes automatically whenever something changes a balance.
+
+### The register (right, top)
+
+A QTableView grid with alternating row colours and these columns:
+
+| Column | Meaning |
 |---|---|
-| **File** | New Account…, Delete Account…, Import…, Save Backup Copy…, Quit |
-| **Account** | Reconcile Account…, Clear Reconciliation… |
+| **Num** | Transaction number (insertion order) |
+| **Date** | The transaction's date, `YYYY-MM-DD` |
+| **Payee** | Who the money went to / came from; transfers show `Transfer to X` / `Transfer from X` |
+| **Category** | The category assigned (blank if none) |
+| **Memo** | Your note; bill postings show e.g. `Loan payment #3` |
+| **C** | Reconciliation status: blank / **C** / **R** |
+| **Deposit** | Money in (positive amounts) |
+| **Withdrawal** | Money out (negative amounts) |
+| **Balance** | Running balance, starting from the account's opening balance |
+
+Column widths are draggable. Rows cannot be edited by double-click —
+deliberately, so you never change a number by accident — use the
+right-click menu instead (Section 5).
+
+### The entry form (bottom)
+
+A single horizontal row of controls, from left to right:
+
+1. **Date** — a date picker with a calendar popup, defaults to today.
+2. **Payee** — free text ("Payee" placeholder).
+3. **Category** — a drop-down of your categories (blank = let the payee
+   memory decide).
+4. **Amount** — free text in any of the accepted money formats
+   (Section 16).
+5. **Withdrawal / Deposit** — direction selector; this decides the sign.
+6. **Transfer** — drop-down: "—" for an ordinary transaction, or another
+   account's name (shown as "Transfer to X" / "Transfer from X" to match
+   the direction) to record a linked transfer.
+7. **Add** — commits the transaction.
+
+If you click **Add** with an account selected but no payee or amount,
+Argent tells you; it never creates half-filled rows.
+
+### The menu bar
+
+| Menu | Items |
+|---|---|
+| **File** | New Account… · Delete Account… · — · Import… · — · Save Backup Copy… · — · Quit |
+| **Account** | Reconcile Account… · Clear Reconciliation… |
 | **Bills** | Bills & Deposits… |
-| **Budget** | View Budget…, Categories… |
+| **Budget** | View Budget… · Categories… |
 | **Investing** | Portfolio… |
 | **Loans** | Loans… |
 | **Reports** | Reports… |
 
-The **status bar** at the bottom always shows the balance of the selected
-account.
+Every feature window is modal: when it is open, the main window waits.
+Closing a feature window refreshes the account tree and register
+automatically, so balances you created in the Loans window, say, are
+already reflected when you come back.
 
-## 3. Accounts
+---
+
+## 4. Accounts
 
 ### Creating an account
 
-**File → New Account…** Enter:
+**File → New Account…** opens a small form with three fields:
 
-- **Name** — must be unique.
-- **Type** — one of:
-  - *Checking* — day-to-day current account
-  - *Savings*
-  - *Credit* — a credit card; money you owe shows as a negative balance
-  - *Investment* — holds securities (see [Investments](#12-investments))
+- **Account name** — any text, but unique. Argent refuses a duplicate
+  name (the message names the clash).
+- **Type** — a drop-down of the four account types:
+
+  | Type | Use it for | How the balance behaves |
+  |---|---|---|
+  | **Checking** | Current/cheque account | Positive = money you have |
+  | **Savings** | Savings account | Positive = money you have |
+  | **Credit** | Credit card | Negative = money you owe; a card in credit (bank owes *you*) shows positive and counts as an asset in net worth |
+  | **Investment** | Brokerage/share account | Holds cash + securities; the securities are valued at their latest recorded price |
+
 - **Opening balance** — the balance on the day you *start using Argent*,
-  before any transactions are recorded. Leave 0.00 if you will import
-  history from your bank instead.
+  before any transactions are recorded. It can be negative (a credit card
+  carrying debt). Leave `0.00` if you plan to import your bank history
+  instead.
+
+Click **OK**. If the name is empty or the opening balance isn't a number,
+Argent tells you and keeps the dialog open.
+
+> **What "opening balance" means for reconciliation:** the number should be
+> your *actual balance* on the day of the first transaction you will enter
+> or import. The register's Balance column starts from it, and the first
+> reconciliation checks against it.
 
 ### Deleting an account
 
-**File → Delete Account…** This permanently deletes the account *and all
-its transactions* — make a backup first (File → Save Backup Copy…).
-Argent warns you first, and it detaches anything that referenced the
-account:
+**File → Delete Account…** (with the account selected in the tree).
+Argent first surveys everything that references the account and warns you
+about it before you confirm:
 
-- loan and bill links to it are cleared (the loans and bills survive,
-  unlinked);
-- transfer legs in other accounts survive as plain transactions (the
-  cross-link is removed so nothing dangles).
+- **all the account's transactions are deleted with it** — including
+  securities trades recorded in it;
+- **loans and bills linked to it are not deleted** — their account link is
+  cleared, and they survive unlinked (they just no longer post anywhere
+  until you point them at a new account);
+- **transfers to/from it:** the legs *inside* the deleted account vanish;
+  the matching legs in *other* accounts survive as ordinary transactions
+  with the transfer marking removed.
 
-A deleted account cannot be recovered except by restoring a backup.
+Deleting is permanent. Make a backup first (Section 15). If you only want
+an account out of sight while keeping its history, don't delete it — net
+worth includes it as long as it exists.
 
-## 4. Transactions and the register
+### Working order suggestion
+
+Create accounts in the order the money flows: checking first (most
+transactions reference it), then savings, then the credit card, then the
+broker. The tutorial (Section 17) does exactly this.
+
+---
+
+## 5. Transactions and the register
 
 ### Entering a transaction
 
-Use the entry form at the bottom of the main window with an account
-selected:
+With an account selected, fill the bottom form:
 
-1. **Date** — the date picker defaults to today.
-2. **Payee** — who the money went to or came from. Argent remembers the
-   category you last used with each payee and applies it automatically.
-3. **Amount** — a plain number (see [Money amounts](#15-money-amounts-and-dates)).
-4. **Withdrawal / Deposit** — choose the direction. The direction decides
-   the sign: *Withdrawal* takes money out, *Deposit* puts money in.
-5. **Category** (optional) — leave it unset to let the payee memory decide.
-6. Press **Enter/Add**. The transaction appears in the register and the
-   balance updates immediately.
+1. **Date.** Defaults to today; click the field for a calendar, or type.
+   Invalid dates are refused (there is no "30 February").
+2. **Payee.** Free text — a shop, a person, "ATM withdrawal". The name
+   becomes a *payee* the first time you use it.
+3. **Category** *(optional)*. Leave blank and two things can happen:
+   - if you've used this payee before with a category, that category is
+     applied automatically (payee memory — see Section 7);
+   - if the payee is new too, the transaction is simply uncategorized
+     (spending reports group these into "Uncategorized").
+4. **Amount.** Any accepted format (Section 16): `850.40`, `850,40`,
+   `R 850.40`. Don't worry about the sign.
+5. **Withdrawal / Deposit.** The direction *is* the sign: Withdrawal
+   stores a negative amount, Deposit a positive one. If you type an
+   amount that already carries a minus (`-R 25.00`), Argent flips it to
+   match the direction — Withdrawal + `-25` is a withdrawal of R25, not a
+   negative withdrawal.
+6. **Transfer selector** on "—" for an ordinary transaction; see Section 6
+   otherwise.
+7. **Add.** The row appears immediately and the running balance, the
+   status bar and the account tree update.
 
-### The register grid
+### The reconciliation status column ("C")
 
-- The **Balance** column is a running balance from the opening balance.
-- The **C** column shows the reconciliation status:
-  - *blank* — new, not seen on any statement
-  - **C** — cleared (you've seen it, statement not yet balanced)
-  - **R** — reconciled (locked into a finished statement — see
-    [Reconciliation](#7-reconciliation))
+The **C** column tells you where each transaction stands in the
+statement cycle:
 
-### Editing and deleting
+| Shows | Meaning | Who sets it |
+|---|---|---|
+| *blank* | New; never seen on a statement | default for typed transactions |
+| **C** | Cleared: seen on a statement, statement not yet balanced | default for imports; also the result of Clear Reconciliation |
+| **R** | Reconciled: locked into a *finished* statement | set by Finish Reconcile |
 
-Right-click a register row to open the context menu:
+The distinction matters: **C** means "I've seen it", **R** means "I've
+proven it". Reconciliation works from the last **R** balance
+(Section 8), so don't hand-edit **R** markers — use Clear Reconciliation
+to undo a whole statement instead.
 
-- **Edit Transaction…** opens the transaction for editing (date, payee,
-  amount, category, memo). Transfer legs and investment trades cannot be
-  edited here — they are managed by the transfers and portfolio windows.
-- **Delete Transaction** removes it. If it was one leg of a transfer, the
-  other leg survives as an ordinary transaction (with the transfer marking
-  removed).
+### Editing a transaction
 
-### Notes
+Right-click any register row → **Edit Transaction…** A form opens with
+five editable fields — Date (calendar picker), Payee, Amount, Category
+(drop-down with every category; pick "Uncategorized" to clear), Memo —
+plus OK/Cancel. The dialog *stays open* if something is wrong (bad
+amount, impossible date) so you can fix it in place; it closes only when
+the edit is valid.
 
-- Every date in Argent is a strict calendar date (`YYYY-MM-DD`); typing
-  nonsense is rejected rather than guessed at.
-- Amounts are stored as exact integer cents — there is no rounding drift,
-  ever.
+Two kinds of rows cannot be edited here, and Argent tells you so:
 
-## 5. Transfers between accounts
+- **transfer legs** — change the amount in one account and the other
+  account's copy would silently disagree; edit transfers by deleting the
+  legs and re-entering, or by deleting just one leg (the survivor becomes
+  an ordinary transaction you *can* edit);
+- **investment trades** — the portfolio recomputes gains/losses from
+  them, so they are managed only in the Portfolio window.
 
-A transfer moves money between two of your accounts without being income or
-an expense — crucially, transfers are excluded from the Spending report and
-from budget actuals.
+### Deleting a transaction
 
-To record one from the entry form:
+Right-click → **Delete Transaction**. There is no confirmation and no
+undo — this is the same operation as Money's, and it is why the backup
+command exists. If the row was one leg of a transfer, the leg in the
+*other* account survives as an ordinary transaction (the
+`Transfer to/from` payee text stays, so you can spot it and decide).
 
-1. Select the account the money is moving *out of* (or *into* — see below).
-2. Fill in payee, amount and date as usual.
-3. In the **Transfer** selector, pick the other account instead of leaving
-   it on "—".
-4. The **Withdrawal/Deposit** direction is honoured from the perspective of
-   the selected account: choose *Withdrawal* if the money leaves the
-   selected account, *Deposit* if it arrives.
+### Sign conventions, once and for all
 
-Argent creates two linked legs — a withdrawal in one account and a matching
-deposit in the other — and keeps them linked so reports treat them
-correctly. You cannot transfer an account to itself.
+- Expenses are stored negative, income positive, in every account.
+- The Deposit/Withdrawal columns in the register just display the two
+  sides of the sign — one is always blank.
+- A credit card purchase is a *withdrawal on the card* (more debt); paying
+  the card is a *transfer from checking to the card* (Section 6), not an
+  expense — otherwise you'd count the purchase twice.
 
-> **Tip:** on import, a QIF `[Account]` category is recognised as a
-> transfer and becomes the same linked pair — provided the target account
-> already exists with the same name.
+---
 
-## 6. Categories and payees
+## 6. Transfers between accounts
 
-Open the category manager with **Budget → Categories…**
+A transfer is money moving *between your own accounts*. Argent represents
+it as two linked rows — a withdrawal leg in the account the money leaves
+and a deposit leg in the account it arrives at — and every report and
+budget excludes both, because moving your own money is neither income nor
+expense.
 
-- Categories are **two-level**, like Money's: parents (e.g. *Food*) and
-  children (e.g. *Food : Groceries*). Only leaf categories can carry
-  budgets, transactions or split history.
-- Every category is flagged **income** or **expense**; the flag decides how
-  variance is computed in budgets and which side of the cash-flow report a
-  transaction falls on.
-- **Add / Rename / Delete.** A category in use — by transactions, splits,
-  budgets, payee memories, bills or subcategories — cannot be deleted;
-  Argent tells you exactly which references block it.
+### Recording one
 
-You never manage payees directly: a payee is created automatically the
-first time you type its name, and Argent remembers the last category used
-with it. The next time you type that payee, the category fills itself in.
+1. Select either account involved.
+2. Fill the entry form as usual: date, payee (a label like "Monthly
+   saving" — this lands in the memo of both legs), amount.
+3. In the **Transfer** selector, choose the *other* account. The selector's
+   wording follows your direction choice: entries read "Transfer to
+   AccountName" while Withdrawal is selected, "Transfer from AccountName"
+   while Deposit is selected.
+4. **Withdrawal** means the money leaves the selected account;
+   **Deposit** means it arrives. Whichever account you start from, the
+   legs end up in the right places.
+5. **Add.** The register immediately shows the leg in this account; click
+   the other account to see its matching leg.
 
-## 7. Reconciliation
+Guards: you cannot transfer an account to itself (choose a different
+account); the amount must be positive (the direction carries the sign);
+and a transfer's legs cannot be edited in place (see Section 5) — delete
+and re-enter if it's wrong.
 
-Reconciliation is how you prove your Argent records agree with the bank.
+### Transfers created by import
+
+A QIF statement line categorised as `[Savings]` (the Money/Quicken
+transfer notation) is recognised on import and becomes the same linked
+pair — **provided an account named `Savings` already exists**. If it
+doesn't, the import is refused with "Transfer account 'Savings' does not
+exist. Create the account first, then import." — nothing is imported
+(imports are all-or-nothing, Section 9). This is deliberate: a transfer to
+nowhere would corrupt both accounts.
+
+### Paying a credit card = a transfer
+
+This is the one transfer everyone makes monthly: select `ABSA Current`,
+amount 1000.00, direction **Withdrawal**, Transfer selector → `VISA
+Card`. The card's debt shrinks by R1,000 and checking drops by R1,000;
+net worth doesn't move; no expense is recorded anywhere (the purchase on
+the card already was the expense).
+
+---
+
+## 7. Categories and payees
+
+Open with **Budget → Categories…**
+
+### The two-level structure
+
+Like Money, categories have at most two levels: a parent (*Food*) and
+children (*Food : Groceries*). The dialog lists every category with its
+parent and income/expense flag. Three rules govern the structure:
+
+- only **leaf** categories (no children) can be assigned to transactions,
+  carry budgets, or receive split history;
+- every category is flagged **income** or **expense** — this decides which
+  side of the Cash Flow report it lands on and how budget variance is
+  computed;
+- the list ships with a starter set modelled on Money's; prune and extend
+  to taste.
+
+### Add / Rename / Delete
+
+- **Add** — type a name; if you want it under a parent, the dialog offers
+  the parents. Duplicate names (at the same level) are refused with a
+  message rather than a crash.
+- **Rename** — changes the name everywhere it appears; transactions,
+  budgets and payee memories follow automatically.
+- **Delete** — refused, with a message listing *why*, if the category is
+  in use by: transactions, split history, budgets, payee memories, bills,
+  or subcategories. This is a data-integrity guard: deleting a category
+  that history points at would orphan that history. Reassign the
+  transactions first (Edit Transaction or import category mapping), then
+  delete.
+
+### Payee memory (how categorisation mostly does itself)
+
+You never manage payees directly:
+
+1. The first time you type "Pick n Pay" with category *Food : Groceries*,
+   Argent stores that association.
+2. The next transaction for "Pick n Pay" with a blank category
+   automatically gets *Food : Groceries*.
+3. Using the same payee with a *different* category updates the memory —
+   the newest choice wins.
+
+If a mis-categorised transaction is the payee memory's fault, fix the
+transaction *and* immediately re-enter a correct one for the same payee,
+so the memory re-learns.
+
+---
+
+## 8. Reconciliation
+
+Reconciliation is the monthly proof that Argent agrees with the bank.
+Done properly, it is the single strongest guarantee a personal finance
+app can give you.
+
+### The model
+
+Each statement you balance:
+
+```
+starting point  =  opening balance  +  sum of all transactions already marked R
+difference      =  statement balance  −  (starting point + sum of ticked items)
+```
+
+Finish only when the difference is exactly **0.00**; every ticked
+transaction becomes **R**. The next reconciliation starts from the *new*
+last-reconciled point, so statement #2, #3 and beyond stay arithmetically
+correct — this was a classic bug in early personal-finance apps, and
+Argent guards it.
+
+### Step by step
 
 1. Select the account, then **Account → Reconcile Account…**
-2. Type the **statement ending balance** from your bank statement.
-3. The dialog lists every unreconciled transaction (oldest first), starting
-   from your *last reconciled balance* — not your opening balance — so the
-   arithmetic is right on your second and later statements too.
-4. Tick each transaction that appears on the paper statement (or use
-   **Check All** and untick the strays).
-5. The summary shows the **difference** between the statement balance and
-   your starting balance plus the ticked items:
-   - **Difference 0.00** → press **Finish Reconcile**. Every ticked
-     transaction is marked **R**.
-   - Non-zero → something is missing, doubled, or mistyped. Close the
-     dialog, fix it, and reconcile again.
+2. The dialog is titled "Reconcile &lt;account&gt;". Type the
+   **statement ending balance** exactly as the bank printed it (any money
+   format; e.g. `12345.67`).
+3. The table lists every *unreconciled* transaction — status blank or C —
+   oldest first, in five columns: ✔ (tick), Date, Payee, Deposit,
+   Withdrawal.
+4. Tick everything that appears on the paper/PDF statement. Two helpers:
+   - **Check All** ticks every row (then untick the few strays) — handy
+     when you've imported the whole statement;
+     the button toggles to untick-all once every row is ticked.
+   - The **summary line** recalculates live as you tick: it shows the
+     statement balance, the starting balance, the ticked total and the
+     **difference**.
+5. Read the difference:
+   - **0.00** → press **Finish Reconcile**. All ticked rows become **R**.
+   - **Non-zero** → the difference is *exactly* what's unexplained. Hunt:
+     a missing transaction of that amount (add it, it appears in the
+     dialog), a duplicate (untick it), or a mistyped amount (close the
+     dialog, edit the transaction, reopen). You can close and reopen the
+     dialog as often as you like; ticking isn't stored until you finish.
 
-If you ever reconcile by mistake, **Account → Clear Reconciliation…**
-un-reconciles the whole account (all **R** markers revert to **C**), so you
-can start that statement over. Individual reconciled transactions are left
-alone by the register's Delete command only if unlinked — best practice is
-to clear the reconciliation first, then edit.
+### Undoing a reconciliation
 
-## 8. Importing bank statements
+**Account → Clear Reconciliation…** reverts *every* **R** in the account
+to **C** — the whole account goes back to "cleared, unproven", and the
+next reconciliation again starts from the opening balance. Use it when
+you balanced against a wrong statement figure or ticked the wrong rows.
+It never deletes anything; your work is to re-tick.
 
-**File → Import…** supports three formats:
+### Recommended habit
 
-- **QIF** (Quicken Interchange Format) — what Money itself exported, and
-  what most South African banks still offer.
-- **OFX** — the SGML statement format.
-- **CSV** — plain spreadsheet exports; Argent asks you to map columns.
+1. Import the statement (or type it) → rows arrive as **C**.
+2. Reconcile, tick, difference 0.00, finish → **R**.
+3. Back up. A reconciled-and-backed-up month is set in stone.
 
-### The import flow
+---
 
-1. **Choose the account** the statement belongs to.
-2. **Pick the file.** The parser is detected from the file's shape, and a
-   live preview shows what will be imported.
-3. **For CSV only:** map the columns (date, payee, amount — or separate
-   debit/credit columns — memo, category). Argent guesses from the header
-   row; check it. Also choose the **date order** (Day/Month-Year, the South
-   African default, or Month/Day-Year).
-4. **Skip duplicates** (on by default): rows that exactly match an
-   existing transaction — same date, payee and amount — are counted and
-   skipped, so re-importing the same statement is harmless. Turn it off if
-   you genuinely have identical same-day transactions.
-5. **Import.** The whole file is imported **in one atomic step**: if any
-   row is bad (an unparseable date, a transfer naming an account that
-   doesn't exist), *nothing* is imported and you get a message naming the
-   problem. Fix the cause and import again.
+## 9. Importing bank statements
 
-### Details worth knowing
+**File → Import…** brings in history from files. Three formats are
+understood; the parser is picked from the file's shape, and a live
+preview shows the parsed rows before anything touches your data.
 
-- Money amounts in any common style are understood: `1,234.56`, `R 25.00`,
-  decimal-comma `34,50`, negatives as `-R 25.00`, `(1,234.56)` or
-  `1,234.56-`.
-- A QIF `L[Account]` category line is recognised as a **transfer** and
-  becomes a linked transfer pair — the target account must already exist
-  (create it first, then import).
-- Imported transactions arrive with status **C** (cleared), ready for your
-  next reconciliation.
-- Categories in QIF/CSV imports are matched against your category tree by
-  name (`Food : Groceries`).
+### Before you import
 
-## 9. Budgets
+1. **Choose the account** the statement belongs to (top of the dialog).
+2. **Pick the file.** South African banks typically offer QIF and/or CSV
+   downloads; OFX is the international standard.
+
+### Per format
+
+**QIF** (Quicken Interchange Format — what Money exported)
+- Records of `D` date / `T` amount / `P` payee / `M` memo / `L` category
+  lines.
+- Dates: choose the **date order** — *Day/Month-Year* (the South African
+  default, e.g. `5/1/2026` = 5 January) or *Month/Day-Year*
+  (American). `'5/1'26` quoted, dotted (`2026.1.5`) and ISO dates are
+  also recognised.
+- A `^`-terminated record with `T` but no `D` (or vice versa) is refused
+  with a message naming the record.
+- `L[Account]` categories become linked transfers, if the account exists
+  (Section 6). `L` plain categories are matched against your tree by
+  `Parent : Child` name.
+- Cleared marks (`C`/`c`/`R`) on `C` lines are respected.
+
+**OFX** (SGML statements)
+- `<STMTTRN>` blocks: `DTPOSTED`, `TRNAMT`, `NAME`, `MEMO`, `TRNTYPE`.
+- DEBIT-positive conventions are normalised (a debit becomes a negative
+  amount regardless of the bank's sign habits).
+- Timezone suffixes on dates are stripped; impossible dates
+  (`20261345`) are refused, not guessed.
+- It's one statement per file — import into the matching account.
+
+**CSV** (plain spreadsheet export)
+- Argent asks you to **map the columns** (Section "CSV mapping" below).
+- The delimiter (comma/semicolon/tab) is sniffed automatically.
+- The file is read inside the error handler: an unreadable file produces
+  a message, not a crash.
+
+#### CSV mapping
+
+For each available field, choose which column holds it:
+
+| Field | Column should contain |
+|---|---|
+| Date | the date (order per the date-order picker) |
+| Payee | the counterparty name |
+| Amount | a single signed amount column |
+| *or* Debit + Credit | two positive-amount columns |
+| Memo | your bank's reference/description |
+| Category | optional; matched by name against your tree |
+
+The mapping is guessed from the header row; check it against the
+preview. **"Has header row"** — if the first line is column names
+(`Date, Description, Amount`), make sure the header is excluded.
+
+### The Skip-duplicates guard
+
+On by default. A row that *exactly* matches an existing transaction —
+same date, same payee, same amount — is counted and skipped. This makes
+re-importing the same statement (or importing overlapping date ranges)
+harmless: the summary reads "Imported 0, 12 duplicates skipped".
+
+Turn it off only if you genuinely have two identical same-day
+transactions (e.g. two identical ATM withdrawals) — with it off, every
+row is imported, duplicates and all.
+
+### Atomicity: all or nothing
+
+The import runs as **one database transaction**: if any single row is bad
+(an unparseable amount, an impossible date, a transfer naming a missing
+account), the whole file is refused, a message names the problem, and
+**nothing** is imported — no partial months, no orphaned payees. Fix the
+cause and import again. The import dialog shows the error inline:
+"Nothing was imported: …".
+
+### After the import
+
+Imported transactions arrive with status **C** — cleared, awaiting
+reconciliation. The register refreshes automatically. Your next
+reconciliation (Section 8) is then mostly **Check All** + difference 0.00.
+
+---
+
+## 10. Budgets
 
 **Budget → View Budget…**
 
-1. Pick the **month and year** at the top.
-2. The grid lists every budgetable (leaf) category with three columns:
-   - **Budgeted** — what you plan to spend/earn (editable, right in the
-     grid; type 0 to clear a budget);
-   - **Actual** — what really happened, from the transactions;
-   - **Variance** — for expenses, *budget minus spending* (positive is
-     good); for income, *income minus budget*.
-3. Expense rows that are **over budget show in red** with an Over/Under
-   marker.
-4. **Copy Previous Month's Budgets** clones last month's figures in one
-   click — the usual way to roll forward.
+### The grid
 
-Budgets are per category per month (`YYYY-MM`), stored separately from
-transactions; deleting or editing transactions automatically changes the
-Actual column next time you open the window.
+Pick **month and year** at the top. The grid shows one row per
+*budgetable* category (leaf categories only) and three columns:
 
-## 10. Bills and deposits
+| Column | Meaning | Editable? |
+|---|---|---|
+| **Budgeted** | Your plan for the month | **Yes — in place** |
+| **Actual** | What really happened, from transactions in that month | No |
+| **Variance** | Expenses: budget − actual (positive = under budget). Income: actual − budget | No |
+
+- Typing into a Budgeted cell commits immediately; `0` clears the budget.
+- Amounts accept all money formats, including decimal commas (`4,000` =
+  R4,000.00 — this was a real bug class once; typing `150,00` now
+  correctly means R150.00).
+- **Over-budget expense rows show in red** with an Over/Under marker.
+- Totals are kept separate, like Money: an expense block and an income
+  block, each with its own Budgeted/Actual/Variance totals.
+
+### Copy Previous Month's Budgets
+
+One click clones *every* budget line from the previous month into the
+month shown. The usual monthly rhythm: open the new month, copy, tweak a
+line or two, done. (Copying a month onto itself is a no-op, guarded —
+it won't wipe the month.)
+
+### What counts toward "Actual"
+
+- Only transactions **assigned to that category** in that calendar month
+  (including future-dated ones — budget as you plan).
+- **Transfers never count** — money moved to savings is not spending.
+- Investment trades count in the *investment account's* cash; budget for
+  them only if you track such spending via a category (trades carry no
+  category).
+
+A **How this works** button in the window summarises the variance rules
+whenever you forget the sign conventions.
+
+---
+
+## 11. Bills and deposits
 
 **Bills → Bills & Deposits…** tracks recurring monthly items — rent,
-debit orders, a salary deposit.
+debit orders, insurance, a salary deposit.
 
-- **New Bill / Deposit…** — name, whether it takes money (bill) or brings
-  it (deposit), the payee, the amount, the **day of the month** it falls
-  due, the account to post to, and an optional category.
-- The list shows each item's **next due date**, how many days away it is,
-  and its amount. A due date never lingers in the past: if you missed a
-  month, Argent shows the next upcoming occurrence.
-- **Pay Selected** posts the bill into its account *dated on its due day*
-  (not "today"), so history stays truthful. Posting is guarded: you cannot
-  post the same occurrence twice, and an inactive bill refuses to post.
-  Selecting several items continues past failures and summarises them.
-- **Skip Selected** jumps over one occurrence (the due date advances one
-  month) — for a debit order that didn't go through this month.
-- **Delete Selected…** removes the bill itself. The transactions it already
-  posted are ordinary transactions and stay.
+### Creating one: **New Bill / Deposit…**
 
-> **In-active vs delete:** there is no pause command; delete a bill you no
-> longer need. Bills without an account can be tracked but not posted.
+A short sequence of prompts:
 
-## 11. Loans
+1. **Kind** — *bill* (takes money out) or *deposit* (puts money in).
+2. **Payee** — who charges/pays you.
+3. **Amount** — positive number.
+4. **Day of the month** — 1–31. If the day doesn't exist in a month
+   (31st in a 30-day month), it falls on that month's last day
+   automatically.
+5. **Account** — where it posts (or "none" to track without posting —
+   see below).
+6. **Category** — optional, applied to the posted transactions, which
+   also feeds your budget Actuals automatically.
 
-**Loans → Loans…**
+The list shows each active bill with columns: **Due** (next due date),
+**In** (days away), **Name**, **Payee**, **Account**, **Amount**. The
+window shows the next 45 days of upcoming occurrences.
 
-- **New Loan…** — name, principal, **annual** interest rate (e.g. `10.5`
-  for 10.5%), term in months, start date, and (optionally) the account to
-  post payments to.
-- Selecting a loan shows the **full remaining schedule**: payment number,
-  due date, payment, interest, principal and declining balance. Extra
-  principal paid earlier shortens the schedule — the payment stays the
-  same, the term shrinks.
-- **Record Payment…** — enter the payment amount; you'll be offered an
-  **extra principal** prompt (leave blank for none). Cancelling the extra
-  prompt aborts the whole payment. The payment posts to the linked account
-  as a withdrawal named "Loan payment #n".
-  - Interest is charged monthly on the current balance, before principal.
-  - A payment that doesn't cover the month's interest is rejected.
-  - **Overpayments are capped at the exact payoff amount**, matching
-    Money's behaviour — the final payment debits no more than interest
-    plus what you owe.
-  - Paying off the loan closes it; further payments are refused.
-- **Delete** removes the loan and its schedule. Posted payment
-  transactions are ordinary transactions and stay.
+### Due-date semantics (important)
 
-## 12. Investments
+- The **next due date** is never in the past: if you missed a month, the
+  item shows the *next* upcoming occurrence, not the stale one.
+- **Pay Selected posts the transaction on its due date**, not on today.
+  History stays truthful — last month's debit order lands on the first of
+  last month even if you clicked on the ninth.
+- **A paid occurrence cannot be paid twice.** After posting, the item's
+  next due advances a month, and paying *that* posted occurrence again is
+  refused with "bill is due 2027-01-05, not 2026-12-05"-style messages.
+  This guard is deliberate: a double-posted debit order is exactly the
+  silent corruption a finance app must never allow.
+- **Skip Selected** advances one occurrence without posting (use when a
+  debit order bounced or was waived this month). Skipping is reversible
+  in spirit — the item simply rolls forward.
+- Selecting several items and pressing **Pay Selected** posts them all,
+  continuing past failures, and summarises what posted and what didn't.
+- Inactive bills refuse to post; deleting a bill removes the reminder —
+  its already-posted transactions are ordinary rows and stay.
+- A bill with **no account** is tracked (it appears in the list) but
+  cannot post — assign an account when you want it writing transactions.
 
-**Investing → Portfolio…**
+### The recommended rhythm
 
-Works on **investment-type accounts**. Select one at the top of the
-window.
+On payday: open Bills & Deposits, check the upcoming list against your
+bank's real debit orders, **Pay** the ones that have gone off, **Skip**
+any that didn't, and reconcile at month end as usual.
 
-- **Buy…** — units, price per unit, fee, date. Cash leaves the linked
-  account.
-- **Sell…** — you cannot sell more units than you hold (the guard tells you
-  how many you have). Cash returns to the account, less fees.
-- **Dividend…** — records a cash dividend into the account.
-- **Update Prices…** — either one security's price by hand, or paste a
-  CSV (`symbol,price,date` or `symbol,date,price`; a header row is fine).
-  Prices are historical: the latest price on record values the portfolio.
+---
 
-The holdings grid shows **units, average cost basis, market value,
-unrealized and realized gains/losses**, red-coloured per column when
-negative. A price-history chart plots the selected security. Trades always
-carry the date you enter — Argent does not silently re-date them.
+## 12. Loans
 
-## 13. Reports
+**Loans → Loans…** tracks amortizing loans — a car loan, a personal loan,
+a home loan with fixed term.
 
-**Reports → Reports…** All reports can be viewed as a chart or as the raw
-numbers (tabs).
+### New Loan…
 
-- **Spending by Category** (pie chart) — where the money went in a chosen
-  month or year. Transfers and income are excluded; uncategorized
-  withdrawals are gathered into an "Uncategorized" slice so nothing hides.
-- **Cash Flow** (bar chart) — income vs expenses side by side, per month,
-  for a chosen year. Transfers are excluded.
-- **Net Worth** (line chart) — the month-by-month value of everything you
-  have: all account balances (signed — credit-card debt counts against
-  you) plus securities at their latest price. Month-end snapshots use real
-  calendar month ends. Archived accounts are included, consistently with
-  the history chart.
+- **Name** (e.g. "Car")
+- **Principal** — the original amount borrowed.
+- **Annual interest rate** — as a percentage number: `10.5` means 10.5% a
+  year. Internally it's divided by 12 for the monthly rate.
+- **Term** — months (60 = five years).
+- **Start date** — when the first period begins.
+- **Post payments to account** — optional; if set, each recorded payment
+  also writes a withdrawal transaction (memo "Loan payment #n") so your
+  bank balance reflects it.
 
-## 14. Backing up
+The window's loan selector shows each loan's remaining balance. Selecting
+a loan shows:
 
-**File → Save Backup Copy…** writes a time-stamped copy of your data file
-using SQLite's safe backup mechanism — safe *even while the app is open*.
-Make it a habit whenever you've entered a batch of data, and always before
-deleting an account.
+- a **summary** — balance, monthly payment, payments made/remaining,
+  interest paid and interest still to come;
+- the **remaining schedule** — payment number, due date, payment,
+  interest, principal, declining balance, one row per upcoming month.
 
-Restoring a backup is simply starting Argent on the backup file
-(`python3 -m moneyclone backup-file.money`), or renaming it over your
-working file while Argent is closed.
+### How the numbers work
 
-## 15. Money amounts and dates
+- The **monthly payment** comes from the standard amortizing formula
+  (`P·r / (1 − (1+r)^−n)`) — cross-checked against the closed form.
+- Each due date advances one calendar month from the start, clamped to
+  month ends (a loan starting 31 January has payments on the 28th/29th of
+  February, the 31st of March…).
+- Interest each period = balance × monthly rate, rounded down to the
+  cent; the rest of the payment is principal.
+- The **last payment absorbs rounding dust**: if integer cents leave a
+  few cents unpaid, the final payment is slightly larger (or smaller) —
+  never a phantom 61st row.
+- If the interest for one month exceeds the configured payment, the
+  schedule stops rather than pretending the loan amortizes.
 
-Every amount field accepts the same flexible formats:
+### Recording a payment: **Record Payment…**
+
+1. Enter the payment amount. If it differs from the schedule's payment
+   (rate changes, bank rounding), that's fine — the split is recomputed
+   from the *actual* amount.
+2. You're next offered **extra principal** (leave blank or 0 for none).
+   Extra principal is applied *after* that month's interest, directly to
+   the balance, and shortens the loan: the payment stays the same, the
+   term shrinks. **Cancel** at this prompt aborts the whole payment.
+3. The payment is recorded with its number and date, and (if linked)
+   posted to the account as a withdrawal.
+
+Guards, in the order you'll meet them:
+
+| Situation | Result |
+|---|---|
+| Payment smaller than the month's interest | Refused: "payment does not cover this month's interest" |
+| Payment exactly pays off the loan | Loan closes; balance 0; further payments refused |
+| Payment **larger** than payoff | **Capped at the exact payoff** (interest + balance). The account is debited only for what the loan absorbed. Same as Money's payoff behaviour. |
+| Paying a closed loan | Refused: "loan already paid off" |
+
+The schedule regenerates from the current balance each time, so extra
+principal is reflected instantly.
+
+### Deleting a loan
+
+**Delete** removes the loan and its schedule from the list. Payments
+already posted to accounts are ordinary transactions and stay. If you
+delete by accident, restore a backup (Section 15).
+
+---
+
+## 13. Investments
+
+**Investing → Portfolio…** tracks securities — shares, ETFs, unit trusts —
+inside **investment-type accounts**.
+
+### First: the account
+
+Create an **Investment** account (Section 4). Its opening balance is the
+*uninvested cash* in the brokerage. Money flowing in/out of the
+brokerage is ordinary transactions or transfers, as with any account.
+
+### Recording trades
+
+Select the account at the top of the Portfolio window.
+
+- **Buy…** — units (any decimal, e.g. `12.5`), **price per unit**, fee
+  (default 0.00), date. Cash leaves the account by
+  `units × price + fee`.
+- **Sell…** — same fields. You cannot sell more units than you hold in
+  that account; the guard tells you exactly how many you have. Proceeds
+  `units × price − fee` return as cash.
+- **Dividend…** — a cash amount into the account (no units).
+
+All trades carry the date you enter — Argent never silently re-dates
+them. Guards: units and price must be positive, fees non-negative, and
+selling into negative holdings is refused outright rather than allowed
+to poison the cost basis.
+
+### Prices
+
+Securities are valued at their **latest recorded price** (for net worth,
+holdings and reports).
+
+- **Update Prices…** — enter one security's price by hand, or paste a
+  CSV: `symbol,price` (dated today) or `symbol,price,date`, either column
+  order (`symbol,date,price` also detected), any money format per price.
+  A genuine header row (`symbol,price,date`) is skipped; a *malformed*
+  first data row is an error, not a header. Existing prices for the same
+  date are updated (not duplicated). The whole file is one transaction —
+  a bad row rejects the batch.
+- The **price-history chart** plots the selected security over its
+  recorded dates.
+
+### The holdings grid
+
+Per security: units held, average cost basis, current market value,
+**unrealized** gain/loss (would you win or lose if you sold now) and
+**realized** gain/loss (what you actually banked on past sells). Each
+gain/loss column colours red independently when negative. Average cost
+basis is the weighted average of your buys — the standard, and what
+Money used.
+
+**Net worth** (Section 14) automatically includes the market value of all
+holdings at latest prices, in every account, archived or not.
+
+---
+
+## 14. Reports
+
+**Reports → Reports…** — three reports, each with a **chart tab** and a
+**data tab** (the raw numbers). Parameter pickers adapt per report:
+month+year for spending, year for cash flow, and month ranges
+("Last 6 / 12 / 24 months") for net worth.
+
+### Spending by Category (pie)
+
+- **What it answers:** where did the money go?
+- **Parameters:** month (or whole year).
+- **Rules:** transfers and income are excluded; withdrawals only.
+  Uncategorised withdrawals are gathered into an **"Uncategorized"**
+  slice so nothing hides. Expense categories by their nature; the pie
+  is shares of the total spend.
+- **Data tab:** Category | Amount.
+
+### Cash Flow (grouped bars)
+
+- **What it answers:** income vs expenses, month by month.
+- **Parameters:** year.
+- **Rules:** per calendar month, deposits into expense categories and
+  withdrawals from income categories are *excluded* from the wrong side
+  (sign mistakes don't create phantom income); transfers excluded.
+- **Data tab:** Month | Income | Expenses | Net.
+
+### Net Worth (line)
+
+- **What it answers:** what am I worth, over time?
+- **Parameters:** Last 6 / 12 / 24 months.
+- **Rules:** month-end snapshots at **real calendar month ends**
+  (not "day 31 of a 30-day month"); all accounts signed (credit-card
+  debt subtracts, a card in credit adds); **plus** securities at latest
+  price; archived accounts included — consistently with what the
+  "now" figure shows.
+- **Data tab:** Month | Net Worth.
+- Negative net worth is charted properly (the axis follows the data
+  below zero).
+
+All figures derive from the same integer-cents store as the register —
+a report can never disagree with the register by a rounding cent.
+
+---
+
+## 15. Backing up
+
+**File → Save Backup Copy…**
+
+- You choose the destination path; Argent appends `.money` if you forget
+  the extension. A good habit: `finances-2026-11-29.money`.
+- The copy is written with SQLite's **backup API** — a consistent
+  snapshot that is **safe to take while the app is open and the file in
+  use**. No need to close anything.
+- The status bar confirms "Backup saved: …". If the write fails (disk
+  full, permissions), you get an error, not silence.
+
+### Restoring
+
+Restoring is just opening the backup file:
+
+```bash
+python3 -m moneyclone ~/Documents/finances-2026-11-29.money
+```
+
+to inspect it, or — if the working file is damaged — close Argent,
+rename the backup over the working file, and reopen. Old files opened by
+newer Argent versions migrate on open, so a year-old backup still opens
+in today's version.
+
+### When to back up
+
+- after any big batch of entry or import;
+- **before** deleting an account, loan or bill;
+- after each reconciliation (a reconciled month is worth locking in).
+
+---
+
+## 16. Money amounts and dates
+
+### Amount formats, everywhere
+
+Every amount field — entry form, dialogs, budget cells, reconcile
+statement balance, loan prompts, bill amounts, trade prices, import
+files — accepts the same formats:
 
 | You type | Understood as |
 |---|---|
 | `150` | R150.00 |
 | `150.00` | R150.00 |
 | `150,00` | R150.00 (decimal comma) |
-| `1 500.00` / `1,500.00` | R1,500.00 |
+| `1 500.00` or `1,500.00` or `1.500,00` | R1,500.00 / R1,500.00 / R1.500,00 (thousands handled) |
 | `R 150` / `ZAR 150` | R150.00 |
-| `(150.00)` | minus R150.00 |
-| `150.00-` | minus R150.00 |
+| `-R 25.00` / `(1,234.56)` / `1,234.56-` | negative R25.00 / R1,234.56 / R1,234.56 |
 
-Amounts are parsed exactly (no binary floating-point surprises) and stored
-as integer cents. Half-cent inputs round half-up to the nearest cent.
+The parser is exact (decimal arithmetic, half-up rounding to the cent) —
+never binary floating-point — so `1,234.56` is precisely 123456 cents.
+Amounts are stored as integer cents: **no rounding drift, ever**, and the
+register, budget actuals and every report necessarily agree to the cent.
 
-Dates everywhere are real calendar dates and validated — `2026-02-30` is
-rejected, not silently turned into March. Imported QIF/OFX/CSV dates are
-parsed according to your chosen day/month order.
+The Deposit/Withdrawal (or Bill/Deposit) selector decides the *sign*;
+typed minus signs are honoured to match the selector.
 
-## 16. Tutorial: your first hour in Argent
+### Dates
 
-This tutorial builds a realistic money file from scratch. Follow it in
-order — it exercises nearly every feature.
+- Everywhere: real calendar dates in `YYYY-MM-DD`, validated — `2026-02-30`
+  and `2026-13-01` are refused, not guessed into something else.
+- QIF/CSV import dates are parsed per your chosen day/month order;
+  dotted (`2026.1.5`), quoted (`'5/1'26`) and ISO forms are recognised.
+- OFX dates with impossible components (`20261345`) are refused.
+
+---
+
+## 17. Tutorial: your first hour in Argent
+
+This tutorial builds a realistic file from scratch and exercises every
+feature, including the guards. Follow it in order. Expected balances are
+given at each step so you can check as you go.
 
 ### Step 1 — Start a file and create accounts
 
@@ -409,185 +918,311 @@ python3 -m moneyclone ~/Documents/tutorial.money
 
 Create three accounts (**File → New Account…**):
 
-1. `ABSA Current` — Checking, opening balance **12,500.00**
-   (copy the balance from your real bank statement today).
-2. `Capitec Savings` — Savings, opening balance **45,000.00**.
-3. `VISA Card` — Credit, opening balance **-3,200.00** (the amount you
-   currently owe — negative because it's debt).
+| Name | Type | Opening balance | Why |
+|---|---|---|---|
+| `ABSA Current` | Checking | 12,500.00 | day-to-day |
+| `Capitec Savings` | Savings | 45,000.00 | emergency fund |
+| `VISA Card` | Credit | -3,200.00 | what you owe — negative |
 
-Watch the account tree: net worth is already R54,300.00, and the status
-bar shows each account's balance as you click it.
+After the third one, click through the tree: the heading shows each
+account's name and type, and the status bar shows its balance. If the
+card shows −R3,200.00 and current shows R12,500.00, you're consistent
+with the bank.
 
 ### Step 2 — Enter a week of spending
 
-With `ABSA Current` selected, use the entry form:
+With `ABSA Current` selected, fill the bottom form (date, payee, amount,
+direction) and press **Add** for each row:
 
 | Date | Payee | Amount | Direction | Category |
 |---|---|---|---|---|
 | today − 5 | Pick n Pay | 850.40 | Withdrawal | Food : Groceries |
 | today − 5 | Shell | 900.00 | Withdrawal | Transport : Fuel |
-| today − 3 | Spar | 210.55 | Withdrawal | Food : Groceries |
+| today − 3 | Spar | 210.55 | Withdrawal | *(leave blank — watch it auto-fill)* |
 | today − 2 | Salary Co | 28,000.00 | Deposit | Income : Salary |
 | today | Netflix | 99.00 | Withdrawal | Entertainment : Subscriptions |
 
-Leave the Category blank for *Pick n Pay* and *Spar* on purpose: type
-*Pick n Pay* with its category, then next time you type *Pick n Pay* the
-category suggests itself — that's the payee memory working.
+The *Spar* row shows the flip side of **payee memory**: Spar is a
+*different* payee from Pick n Pay, so its category stays blank (new
+payee, no memory yet). Now type *Pick n Pay* once more (R100,
+Withdrawal): the category fills itself in. That's the memory at work;
+delete the extra row afterwards (right-click → Delete Transaction).
 
-To fix a mistake: right-click the row → **Edit Transaction…**. Try
-changing the Shell amount to 90.00 (a fat-finger 900.00 happens to
-everyone) and see the balance adjust.
+Fix a mistake on purpose: right-click the Shell row → **Edit
+Transaction…**, change 900.00 to 90.00, OK. The balance column below that
+row gains R810.00.
+
+Register balance after this step: 12,500.00 + 28,000.00 − 850.40 − 90.00 −
+210.55 − 99.00 − 100.00 = **R39,150.05** (the R100 probe row included;
+R39,050.05 if you deleted it).
 
 ### Step 3 — Record a transfer
 
-Move R2,000.00 from current to savings: select `ABSA Current`, fill in
-payee *Monthly saving*, amount `2000`, direction **Withdrawal**, and in
-the Transfer selector choose `Capitec Savings`. Add it.
+Move R2,000.00 from current to savings:
 
-Now click `Capitec Savings`: you'll see the matching deposit, linked.
-Confirm that Reports → Spending by Category does **not** show
-"Monthly saving" anywhere — transfers are not spending.
+1. Select `ABSA Current`.
+2. Payee `Monthly saving`, amount `2000`, direction **Withdrawal**.
+3. Transfer selector → `Transfer to Capitec Savings`.
+4. **Add.**
 
-### Step 4 — Create categories and a budget
+Click `Capitec Savings`: the matching deposit is there, labelled
+`Transfer from ABSA Current`. Now open **Reports → Reports…**, Spending
+by Category for this month: `Monthly saving` appears **nowhere** —
+transfers are not spending. That's the whole point of recording them as
+transfers.
 
-**Budget → Categories…** — look through the seeded categories and add
-anything you want (`Kids : School fees`, for example).
+Balances: current **R37,150.05** (or R36,050.05), savings
+**R47,000.00**. Net worth is unchanged.
 
-Then **Budget → View Budget…**, pick this month, and set budgets right in
-the grid: Groceries 4,000, Fuel 2,500, Subscriptions 300, Salary
-28,000. The Actual and Variance columns fill in from Step 2 instantly.
-Now deliberately enter one more grocery transaction of 500.00 and reopen
-the Budget window: Groceries shows red Over-budget.
+### Step 4 — Categories and a budget
 
-### Step 5 — Enter the credit card and pay it
+**Budget → Categories…** — browse the starter tree; add
+`Kids : School fees` if you like (Add, pick the parent, name it).
 
-Select `VISA Card` and enter a withdrawal *Webers* 740.00 (dinner) —
-the balance goes to −3,940.00 (more debt). Then record paying the card
-from the entry form on `ABSA Current`: payee *Card payment*, amount
-1,000.00, **Withdrawal**, Transfer selector → `VISA Card`. The card's
-balance moves to −2,940.00 and the current account drops by 1,000.00.
+Then **Budget → View Budget…**, pick this month, and type into
+Budgeted cells (click a cell, type, Enter): Groceries `4,000`, Fuel
+`2,500`, Subscriptions `300`, and under Income: Salary `28,000`.
+Actual/Variance fill in as you type.
 
-### Step 6 — Reconcile against a statement
+Now spend more on purpose: enter a grocery transaction of R500.00
+(Pick n Pay, Withdrawal). Reopen the Budget window: Groceries' variance
+has dropped by R500 and the row is on its way to red; push Actual past
+Budgeted and the row shows red Over-budget. Delete the probe row.
 
-**Account → Reconcile Account…** with `ABSA Current`. Type the statement
-balance that matches what you've recorded so far (opening 12,500.00 +
-28,000.00 salary − the spending you entered). Tick the transactions
-listed. When **Difference** reads 0.00, press **Finish Reconcile** — the
-rows now show **R**. Try reconciling again: the dialog starts from the
-*new* last-reconciled balance, not the opening balance, so next month's
-statement will balance correctly too.
+Press **Copy Previous Month's Budgets** and switch months: the clone
+appears instantly — that's your monthly rhythm.
 
-To see the escape hatch: **Account → Clear Reconciliation…** reverts
-every **R** to **C** (nothing is deleted).
+### Step 5 — The credit card
 
-### Step 7 — Set up bills
+Select `VISA Card` and enter: payee `Webers`, amount 740.00,
+**Withdrawal**, category `Food : Dining out`. The balance drops to
+**−R3,940.00** (you owe more).
 
-**Bills → Bills & Deposits…** → New:
+Pay the card: select `ABSA Current`, payee `Card payment`, amount
+`1000`, **Withdrawal**, Transfer selector → `Transfer to VISA Card`.
+Check both accounts: current −R1,000, card now **−R2,940.00**. No expense
+was recorded — the dinner was the expense, this is just money moved.
 
-- *Rent*, bill, payee *Landlord*, 11,500.00, due day 1, account
-  `ABSA Current`, category *Home : Rent*.
-- *Salary*, deposit, payee *Salary Co*, 28,000.00, due day 25, account
+### Step 6 — Reconcile
+
+**Account → Reconcile Account…** on `ABSA Current`. From your bank
+statement (imaginary in this tutorial), the ending balance is:
+
+```
+12,500.00 + 28,000.00 − 850.40 − 90.00 − 210.55 − 99.00 − 2,000.00 − 1,000.00
+= 36,150.05
+```
+
+Type `36150.05` as the statement balance (or whatever matches what
+you've actually entered — add up your register's Balance on the last
+row and use that). Tick the rows (or **Check All**). The difference
+reads **0.00**; press **Finish Reconcile**. Every ticked row now shows
+**R**.
+
+To see the undo hatch: **Account → Clear Reconciliation…** — every **R**
+reverts to **C**, nothing deleted. Reconcile again to restore.
+
+### Step 7 — Bills
+
+**Bills → Bills & Deposits…** → **New Bill / Deposit…**:
+
+- *Rent*: bill, payee `Landlord`, 11,500.00, day 1, account
+  `ABSA Current`, category `Home : Rent`.
+- *Salary*: deposit, payee `Salary Co`, 28,000.00, day 25, account
   `ABSA Current`.
 
-The list shows the next due date of each. Select *Rent* and press
-**Pay Selected**: a transaction appears on its due date in the current
-account. Press Pay Selected *again* — Argent refuses, because that
-occurrence is already paid. That guard is deliberate: a double-posted
-debit order is exactly the kind of silent corruption a finance app must
-never allow.
+The list shows the next occurrence of each (never a past date). Select
+*Rent* → **Pay Selected**: the transaction appears in `ABSA Current`
+**on its due date**. Now select it and press Pay Selected *again* —
+refused: that occurrence is already paid, and the message says exactly
+which date is next. That refusal is the guard that keeps your balance
+real.
 
-### Step 8 — Add a loan
+Try **Skip Selected** on *Salary*: its due date rolls forward a month,
+no transaction written.
 
-**Loans → Loans…** → New Loan…: *Car*, principal 180,000.00, rate
-10.5, term 60 months, start 2026-06-01, post to `ABSA Current`. Select it
-and read the schedule: 60 payments, the balance declining to zero (the
-last payment absorbs the rounding dust — no mythical 61st row).
+### Step 8 — A loan
 
-**Record Payment…** for the first month's amount. Then try a huge one —
-999,999.00 — and see it capped at the exact payoff: Argent debits no
-more than interest plus what you owe. Money behaved the same way.
+**Loans → Loans…** → New Loan…: `Car`, principal `180,000.00`, rate
+`10.5`, term `60`, start date `2026-06-01`, post to `ABSA Current`.
+Select it: the schedule shows 60 numbered payments, balance declining to
+zero — the final payment absorbs the rounding dust, no phantom row 61.
+The monthly payment is about **R3,868.90**; note the summary line's
+interest-paid/interest-to-come totals.
 
-### Step 9 — Track an investment
+**Record Payment…**: accept the schedule payment (or type it), leave
+extra principal blank. The payment posts to `ABSA Current` as
+`Loan payment #1`.
 
-Create an **investment** account `Broker` (opening balance 20,000.00 —
-the cash waiting to be invested). **Investing → Portfolio…**, select
+Now **Record Payment…** with `999999` — a wild overpayment. Instead of
+taking R999,999 out of your account, Argent **caps the payment at the
+exact payoff**: check the loan (balance 0, closed) and the account (only
+the payoff amount left it). This is the V0.15.2 guard doing its job —
+Money behaved the same way.
+
+### Step 9 — An investment
+
+Create an **Investment** account `Broker`, opening balance `20,000.00`
+(the cash waiting to be invested). **Investing → Portfolio…**, select
 `Broker`:
 
-1. **Buy…**: 100 units of `ALSI` at 180.00, fee 100.00.
-2. **Update Prices…**: paste
-   `ALSI,187.50` (or use the CSV: `symbol,price` + `ALSI,187.50`).
-3. The holdings grid now shows market value 18,750.00 and an unrealized
-   gain of 650.00 in the right column, with cash of about 1,900.00 left
-   in the account.
-4. Try to **Sell…** 500 units — refused: you only hold 100.
+1. **Buy…**: security `ALSI`, units `100`, price per unit `180.00`, fee
+   `100.00`. Cash drops by R18,100.00.
+2. **Update Prices…**: paste the CSV
+   `symbol,price` then `ALSI,187.50` (or type it by hand).
+3. The holdings grid: 100 units, cost R18,100.00, market value
+   R18,750.00, **unrealized +R650.00**, cash ≈ R1,900.00.
+4. **Sell…** `500` units — refused: "cannot sell 500 units: only 100
+   held in this account". Sell `50` at `187.50` to see realized gain
+   (+R325.00) appear in its own column, coloured independently.
+
+Check **Reports → Net Worth**: the broker's market value is in, the
+credit card subtracts, the remaining car loan balance is *not* (a loan
+is tracked in the Loans window, not as an account) — this is the same
+convention Money used.
 
 ### Step 10 — Read your position
 
 **Reports → Reports…**:
 
-- **Spending by Category** for this month — your pie.
-- **Cash Flow** for this year — income vs expense bars per month.
-- **Net Worth** — the line now includes the broker's market value and
-  subtracts the credit card and the remaining car loan.
+- **Spending by Category** (this month): your pie; "Uncategorized"
+  slices any unassigned withdrawals — never silent.
+- **Cash Flow** (this year): income vs expense bars; the Net column is
+  your saving rate.
+- **Net Worth** (Last 12 months): the line; hover the data tab for exact
+  month-end figures.
 
 ### Step 11 — Import a real statement
 
-Ask your bank for a QIF or CSV export (see [Importing](#8-importing-bank-statements)).
-**File → Import…**, choose `ABSA Current`, pick the file, check the
-preview (and the CSV column mapping + day/month order), leave **Skip
-duplicates** on, and Import. Then reconcile as in Step 6. Import the same
-file twice — the second pass skips everything, proving the dedup guard.
+Ask your bank for a QIF or CSV export. **File → Import…**, choose
+`ABSA Current`, pick the file, check the preview (CSV: verify the column
+mapping and the day/month order; QIF: verify the date order), leave
+**Skip duplicates** on, **Import**. The summary reports imported and
+skipped counts. Import the *same file again*: "Imported 0" — the dedup
+guard held. Then reconcile as in Step 6.
 
 ### Step 12 — Back up
 
-**File → Save Backup Copy…** before you close. Do this after any big
-batch of data entry and before deleting anything.
+**File → Save Backup Copy…**, save as
+`tutorial-2026-11-29.money`. Open it with a second launch to prove it
+works:
 
-Congratulations — you've used every major feature. Delete
-`tutorial.money` when done and start your real file the same way.
+```bash
+python3 -m moneyclone ~/Documents/tutorial-2026-11-29.money
+```
+
+Everything is there — accounts, budget, loan, securities, reports.
+
+You've now used every feature. Delete `tutorial.money` when satisfied and
+start your real file exactly the same way.
 
 ---
 
-## 17. Frequently asked questions
+## 18. Troubleshooting
+
+| Symptom | Likely cause and fix |
+|---|---|
+| **"Select an account first."** | The entry form needs an account selected in the tree. Click one. |
+| **"Amount must be a number."** | The amount didn't parse — check for stray characters; formats are in Section 16. |
+| **"Enter a payee and an amount."** | Both fields are required for a transaction. |
+| **"Choose a different account to transfer to."** | The Transfer selector is on the account you're already in. |
+| **"Transfer account 'X' does not exist. Create the account first, then import."** | A QIF `[X]` line names an account you haven't created. Create it (exact name), re-import. |
+| **Reconcile difference won't reach 0.00** | The difference *is* the unexplained amount. Look for a missing/extra transaction of exactly that size, or a mistyped statement balance. Ticking is not stored until Finish — close, fix, reopen freely. |
+| **Reconcile wrong from statement #2 on** | Did someone hand-edit **R** rows? Clear Reconciliation and redo from the last good statement. |
+| **"bill is due YYYY-MM-DD, not YYYY-MM-DD"** | Pay Selected uses the *next* occurrence's date. If you skipped or already paid, that date has moved. |
+| **"bill is inactive"** | The bill was deactivated; reactivate or delete it. |
+| **"payment does not cover this month's interest"** | The loan's monthly interest exceeds the amount entered; check the schedule's interest column. |
+| **"loan already paid off"** | Balance is zero — nothing more to record. |
+| **"cannot sell N units: only M held"** | Selling is capped at holdings, per account. |
+| **Category won't delete** | It's in use (transactions, splits, budgets, payee memories, bills, subcategories); the message lists what blocks it. Reassign first. |
+| **Account won't delete** | Survey the warning: loans/bills detach automatically, transfers partially survive — read Section 4 and back up first. |
+| **Budget shows a 100× too-large amount** | You typed `150,00` in an older version; V0.14 fixed the decimal-comma budget cells — check the version, then correct the cell. |
+| **Two Macs, one synced file** | Close Argent on one machine before opening on the other; let sync settle in between. Never run two copies on one file at once. |
+| **A backup won't open** | It's a complete file — open it directly (`python3 -m moneyclone backup.money`). If it was interrupted mid-write, use the previous backup. |
+
+If something crashes: the test suite (`python3 run_tests.py`) is the
+fastest health check, and File → Save Backup Copy before risky
+operations means you can always roll back.
+
+---
+
+## 19. Frequently asked questions
 
 **Where is my data?**
 In the one `.money` file you started the app with. Copy it, and you've
-copied everything.
+copied everything: accounts, transactions, budgets, loans, bills,
+securities, prices, categories, payees.
 
 **Can I use it on two Macs?**
-Yes — but not at the same time on a synced file. Close Argent on one
-machine before opening on the other, and let iCloud/Dropbox finish
-syncing in between.
+Yes — but never simultaneously on a synced file (Section 18). One Mac
+at a time, sync in between.
 
 **A transfer appears in both accounts — is it double-counted?**
-No. The two legs are linked, and transfers are excluded from spending,
-cash-flow and budget figures. Net worth counts the money once, wherever
-it sits.
+No. The legs are linked and excluded from spending, cash flow and
+budget figures. Net worth counts the money once, wherever it sits.
 
 **I deleted one leg of a transfer. What happened to the other?**
-It survives as an ordinary transaction (deposit or withdrawal), no longer
-marked as a transfer. Check both accounts when you delete a leg, and
-prefer deleting a transfer from the account it left *and* checking where
-it landed.
+It survives as an ordinary transaction (no longer marked as a
+transfer). Check both accounts; prefer Clear Reconciliation → re-enter
+when cleaning up a bad transfer.
 
 **Why is my budget red?**
-For expense categories, variance is *budgeted minus actual*: red means
-you have spent more than you budgeted for the month.
+For expense categories, variance = budget − actual; red means
+overspent this month.
+
+**Does Argent track VAT/tax?**
+No. It's a personal money manager in Money's image, not a tax tool.
 
 **Can I track a foreign-currency account?**
-You can record amounts in any currency, but Argent has a single money
-unit with no conversion — one currency per file, in practice.
+You can type amounts in any currency, but a file is single-currency in
+practice — no conversion (Section 2).
 
 **Does Argent connect to my bank?**
-No, by design (and permanently off the roadmap). Import statements
-instead — it matches how Money Plus Sunset itself was used after online
-services were retired.
+No, permanently by design. Import statements — that is how Money Plus
+Sunset itself was used.
 
-**A bill refuses to post.**
-Either that occurrence is already paid, or the bill has no account
-assigned. Check the error message — it names the reason.
+**Why do imported transactions show C and typed ones blank?**
+Imports come from a statement (the bank has seen them: cleared). Typed
+rows are yours until a statement confirms. Reconciliation promotes both
+to R.
 
-**My reconciliation difference won't reach zero.**
-Something on the statement isn't in Argent yet (or vice versa), or an
-amount differs by a cent. The difference shown is exactly what's missing
-— look for a transaction of that size, sign included.
+**What happens to old files in new versions?**
+They migrate on open (tables/columns added). Back up first anyway;
+never edit a `.money` file with another tool.
+
+**Can I have more than two category levels?**
+No — Money had two (parent and child), and Argent matches. Use the
+payee/memo for finer detail.
+
+**Something feels wrong in a report.**
+Check the rules in Section 14 first (transfers excluded, Uncategorized
+slice, signed accounts, real month ends) — they're all deliberate and
+Money-like. If a number genuinely disagrees with the register, that's a
+bug: run the suite and report it.
+
+---
+
+## 20. Glossary
+
+| Term | Meaning |
+|---|---|
+| **Account** | A pot of money: checking, savings, credit or investment |
+| **Opening balance** | The account's balance the day you start using Argent |
+| **Register** | The transaction grid for one account |
+| **Payee** | The counterparty on a transaction; remembered with its last category |
+| **Category** | Two-level income/expense classification (`Food : Groceries`) |
+| **Split** | Dividing one transaction across categories (a category may hold split history) |
+| **Transfer** | Money moving between your accounts; two linked legs; never income/expense |
+| **Cleared (C)** | Seen on a statement; statement not yet balanced |
+| **Reconciled (R)** | Proven against a finished statement |
+| **Reconciliation** | The monthly matching exercise against the bank statement |
+| **Bill / Deposit** | A recurring monthly reminder that posts a transaction |
+| **Occurrence** | One month's instance of a bill/deposit |
+| **Amortization** | A loan paying interest-first, principal rest, balance declining to zero |
+| **Average cost basis** | Weighted-average purchase cost of a holding |
+| **Unrealized gain/loss** | What a holding would gain/lose if sold at the latest price |
+| **Realized gain/loss** | Gain/loss actually banked on past sells |
+| **Net worth** | All account balances (signed) + securities at latest price |
+| **Variance** | Budget vs actual: expenses budget−actual, income actual−budget |
+| **Dedup** | The import guard that skips rows exactly matching existing transactions |
+| **Atomic** | All-or-nothing: an operation either fully happens or not at all |
