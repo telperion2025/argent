@@ -28,6 +28,18 @@ class TestUISmoke(unittest.TestCase):
         from PySide6.QtWidgets import QApplication
         cls.app = QApplication.instance() or QApplication([])
 
+    @classmethod
+    def tearDownClass(cls):
+        # Delete every surviving top-level widget WHILE the QApplication is
+        # still alive. Letting them die during interpreter shutdown, after
+        # Qt has packed up, is a classic source of flaky SIGSEGV exits.
+        from PySide6.QtWidgets import QApplication
+        app = QApplication.instance()
+        if app is not None:
+            for w in app.topLevelWidgets():
+                w.deleteLater()
+            app.processEvents()
+
     def setUp(self):
         import tempfile
         from moneyclone.core.db import connect

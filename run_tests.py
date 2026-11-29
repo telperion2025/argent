@@ -16,12 +16,17 @@ errors without PySide6 but is NOT a UI test.
 
 from __future__ import annotations
 
+import faulthandler
 import py_compile
 import sys
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+
+# On a hard crash (SIGSEGV & co) print the Python traceback so the CI log
+# shows which test was running instead of a bare exit-code 139.
+faulthandler.enable(all_threads=True)
 
 
 def run_core() -> int:
