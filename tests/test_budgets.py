@@ -1,6 +1,6 @@
 """Budget tests."""
 
-from moneyclone.core.budgets import Budgets
+from argent.core.budgets import Budgets
 from tests.harness import ArgentTestCase
 
 

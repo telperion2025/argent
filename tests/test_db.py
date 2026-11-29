@@ -3,7 +3,7 @@
 import sqlite3
 
 from tests.harness import ArgentTestCase
-from moneyclone.core.db import connect, _migrate, _seed_categories
+from argent.core.db import connect, _migrate, _seed_categories
 
 
 class TestSchema(ArgentTestCase):

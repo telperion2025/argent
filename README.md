@@ -1,6 +1,6 @@
-# Argent — V0.15.2
+# Argent — V0.16.0
 
-A Python clone of Microsoft Money Plus Sunset for macOS. (Formerly "Money Clone".)
+Argent — a personal finance manager for macOS, modelled on Microsoft Money Plus Sunset.
 
 ## What Argent does
 - Accounts: checking, savings, credit card (create/delete, opening balances)
@@ -55,8 +55,8 @@ A Python clone of Microsoft Money Plus Sunset for macOS. (Formerly "Money Clone"
 
 ```bash
 pip3 install PySide6
-cd argent            # the repository root (the package is moneyclone/)
-python3 -m moneyclone ~/Documents/argent.money
+cd argent            # the repository root (the package is argent/)
+python3 -m argent ~/Documents/argent.money
 ```
 
 The database file is created automatically on first run; existing V0.1 databases
@@ -64,7 +64,7 @@ are migrated automatically (the budgets table is added on open).
 
 ## Layout
 ```
-moneyclone/
+argent/
   __main__.py            entry point
   core/db.py             schema, connection, category seeding
   core/repository.py     account/transaction/payee operations
@@ -116,6 +116,9 @@ Run the full harness (core unit tests + compile check of every source file):
 
 - `--core` runs only the stdlib unit tests under `tests/` (no Qt needed).
 - `--ui` byte-compiles all sources, catching syntax errors even without PySide6 installed.
+- V0.16.0: the app is Argent everywhere, including on disk. The Python package
+  is renamed `moneyclone` → `argent` (imports, entry point, tests); launch with
+  `python3 -m argent`. Documentation refers to the app as Argent throughout.
 - V0.15.2: a loan payment larger than the exact payoff amount is now capped at
   interest + outstanding balance (matching Money's behaviour). Previously the
   full entered amount was debited from the linked account while the loan only

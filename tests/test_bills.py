@@ -2,7 +2,7 @@
 
 import datetime
 
-from moneyclone.core.bills import Bills, _days_in_month
+from argent.core.bills import Bills, _days_in_month
 from tests.harness import ArgentTestCase
 
 

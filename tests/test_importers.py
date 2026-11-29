@@ -1,6 +1,6 @@
 """Importer tests: money parsing, dates, QIF, OFX, CSV."""
 
-from moneyclone.core.importers import (
+from argent.core.importers import (
     parse_qif, parse_ofx, parse_csv, sniff_dialect,
     _money_to_cents, _parse_date, ImportError_,
 )

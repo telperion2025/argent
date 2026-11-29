@@ -4,16 +4,16 @@ import datetime
 import os
 import sqlite3
 
-from moneyclone.core.budgets import Budgets
-from moneyclone.core.bills import Bills
-from moneyclone.core.db import connect
-from moneyclone.core.importers import (
+from argent.core.budgets import Budgets
+from argent.core.bills import Bills
+from argent.core.db import connect
+from argent.core.importers import (
     parse_qif, parse_ofx, parse_csv, _money_to_cents, ImportError_,
 )
-from moneyclone.core.investments import Investments
-from moneyclone.core.loans import Loans, monthly_payment
-from moneyclone.core.repository import Repository
-from moneyclone.core.reports import Reports
+from argent.core.investments import Investments
+from argent.core.loans import Loans, monthly_payment
+from argent.core.repository import Repository
+from argent.core.reports import Reports
 from tests.harness import ArgentTestCase
 
 
@@ -37,19 +37,19 @@ class TestEdgeMoney(ArgentTestCase):
 
 class TestEdgeDates(ArgentTestCase):
     def test_invalid_dates_rejected(self):
-        from moneyclone.core.importers import _parse_date
+        from argent.core.importers import _parse_date
         for bad in ("0/0/2026", "32/1/2026", "1/32/2026", "2026-13-01",
                     "2026-02-30", "", "   "):
             with self.assertRaises(ImportError_, msg=bad):
                 _parse_date(bad, "dmy")
 
     def test_two_digit_century(self):
-        from moneyclone.core.importers import _parse_date
+        from argent.core.importers import _parse_date
         self.assertEqual(_parse_date("1/1/26", "dmy"), "2026-01-01")
         self.assertEqual(_parse_date("31/12/99", "dmy"), "2099-12-31")
 
     def test_date_rollover_formats(self):
-        from moneyclone.core.importers import _parse_date
+        from argent.core.importers import _parse_date
         # separators: - / . '
         self.assertEqual(_parse_date("2026/01/05"), "2026-01-05")
         self.assertEqual(_parse_date("2026.01.05"), "2026-01-05")
@@ -586,7 +586,7 @@ class TestV12Fixes(ArgentTestCase):
         self.assertEqual(len(inv.securities()), 1)
 
     def test_net_worth_series_uses_real_month_ends(self):
-        from moneyclone.core.reports import Reports
+        from argent.core.reports import Reports
         self.repo.add_transaction(self.acct, "2026-02-28", "Edge", -1000, None)
         series = Reports(self.conn).net_worth_series(2, end_date="2026-02-28")
         # the Feb 28 transaction must count in February (real last day, not -31)

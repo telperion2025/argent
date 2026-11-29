@@ -1,9 +1,9 @@
 """Repository tests: balances, transfers, import dedup, net worth, deletes."""
 
-from moneyclone.core.repository import Repository
-from moneyclone.core.investments import Investments
-from moneyclone.core.bills import Bills
-from moneyclone.core.loans import Loans
+from argent.core.repository import Repository
+from argent.core.investments import Investments
+from argent.core.bills import Bills
+from argent.core.loans import Loans
 from tests.harness import ArgentTestCase
 
 
@@ -145,7 +145,7 @@ class TestRepository(ArgentTestCase):
         self.assertIsNone(survivor["transfer_pair_id"])
         self.assertIsNone(survivor["transfer_account_id"])
         # the survivor now counts in reports as a plain deposit
-        from moneyclone.core.reports import Reports
+        from argent.core.reports import Reports
         rows = Reports(self.conn).spending_by_category("2026-01-01", "2026-01-31")
         self.assertEqual(len(rows), 0)  # positive amount: not spending; but
         inc = Reports(self.conn).cash_flow(2026)

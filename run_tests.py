@@ -43,11 +43,11 @@ def run_core() -> int:
 
 def run_ui() -> int:
     print("-" * 70)
-    print("Compile check: all moneyclone sources")
+    print("Compile check: all argent sources")
     print("-" * 70)
     failed = []
     count = 0
-    for path in sorted((ROOT / "moneyclone").rglob("*.py")):
+    for path in sorted((ROOT / "argent").rglob("*.py")):
         count += 1
         try:
             py_compile.compile(str(path), doraise=True)

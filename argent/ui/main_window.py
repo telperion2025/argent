@@ -1,0 +1,534 @@
+"""Main window: Money-style layout with account list on the left and the
+checkbook register on the right, plus a new-transaction form and dialogs.
+"""
+
+from __future__ import annotations
+
+import sys
+
+from PySide6.QtCore import Qt, QDate
+from PySide6.QtWidgets import (
+    QMainWindow, QSplitter, QTreeWidget, QTreeWidgetItem, QTableView, QHeaderView,
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QDateEdit, QComboBox,
+    QPushButton, QMessageBox, QDialog, QFormLayout, QDialogButtonBox, QMenu,
+    QFileDialog,
+)
+
+from ..core.db import connect
+from ..core.repository import Repository
+from ..core.importers import _money_to_cents, ImportError_ as ParseError
+from .register_model import RegisterModel, cents_to_str
+from .budget_window import BudgetWindow
+from .categories_dialog import CategoriesDialog
+from .reports_window import ReportsWindow
+from .import_dialog import ImportDialog
+from .portfolio_window import PortfolioWindow
+from .loans_window import LoansWindow
+from .reconcile_dialog import ReconcileDialog
+from .bills_window import BillsWindow
+
+ACCOUNT_TYPE_LABELS = {"checking": "Checking", "savings": "Savings", "credit": "Credit Card", "investment": "Investment"}
+
+
+class NewAccountDialog(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("New Account")
+        form = QFormLayout(self)
+        self.name = QLineEdit()
+        self.type = QComboBox()
+        self.type.addItems(ACCOUNT_TYPE_LABELS.values())
+        self.start = QLineEdit("0.00")
+        form.addRow("Account name:", self.name)
+        form.addRow("Type:", self.type)
+        form.addRow("Opening balance:", self.start)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        form.addRow(buttons)
+
+    def values(self):
+        key = list(ACCOUNT_TYPE_LABELS)[self.type.currentIndex()]
+        try:
+            cents = _money_to_cents(self.start.text())
+        except ParseError:
+            cents = None
+        return self.name.text(), key, cents
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, db_path):
+        super().__init__()
+        self.setWindowTitle("Argent")
+        self.resize(1100, 650)
+        self.conn = connect(db_path)
+        self.repo = Repository(self.conn)
+        self.current_account_id = None
+        self.model = None
+
+        self._build_menu()
+        self._build_ui()
+        self._reload_accounts()
+
+    # ---- UI construction -------------------------------------------------
+
+    def _build_menu(self):
+        file_menu = self.menuBar().addMenu("&File")
+        act_new_acct = file_menu.addAction("New Account…")
+        act_new_acct.triggered.connect(self.new_account)
+        act_del_acct = file_menu.addAction("Delete Account…")
+        act_del_acct.triggered.connect(self.delete_account)
+        file_menu.addSeparator()
+        act_import = file_menu.addAction("Import…")
+        act_import.triggered.connect(self.import_file)
+        file_menu.addSeparator()
+        act_backup = file_menu.addAction("Save Backup Copy…")
+        act_backup.triggered.connect(self.save_backup)
+        file_menu.addSeparator()
+        act_quit = file_menu.addAction("Quit")
+        act_quit.triggered.connect(self.close)
+
+        account_menu = self.menuBar().addMenu("&Account")
+        act_recon = account_menu.addAction("Reconcile Account…")
+        act_recon.triggered.connect(self.reconcile_account)
+        act_unrecon = account_menu.addAction("Clear Reconciliation…")
+        act_unrecon.triggered.connect(self.clear_reconciliation)
+
+        bills_menu = self.menuBar().addMenu("&Bills")
+        act_bills = bills_menu.addAction("Bills & Deposits…")
+        act_bills.triggered.connect(self.show_bills)
+
+        budget_menu = self.menuBar().addMenu("&Budget")
+        act_budget = budget_menu.addAction("View Budget…")
+        act_budget.triggered.connect(self.show_budget)
+        act_cats = budget_menu.addAction("Categories…")
+        act_cats.triggered.connect(self.manage_categories)
+
+        invest_menu = self.menuBar().addMenu("&Investing")
+        act_portfolio = invest_menu.addAction("Portfolio…")
+        act_portfolio.triggered.connect(self.show_portfolio)
+
+        loans_menu = self.menuBar().addMenu("&Loans")
+        act_loans = loans_menu.addAction("Loans…")
+        act_loans.triggered.connect(self.show_loans)
+
+        reports_menu = self.menuBar().addMenu("&Reports")
+        act_reports = reports_menu.addAction("Reports…")
+        act_reports.triggered.connect(self.show_reports)
+
+    def _build_ui(self):
+        splitter = QSplitter(Qt.Horizontal)
+
+        # Left: account list (Money's blue left bar, simplified)
+        self.account_tree = QTreeWidget()
+        self.account_tree.setHeaderLabel("Accounts")
+        self.account_tree.setFixedWidth(240)
+        self.account_tree.itemSelectionChanged.connect(self._on_account_selected)
+        splitter.addWidget(self.account_tree)
+
+        # Right: register + entry form
+        right = QWidget()
+        v = QVBoxLayout(right)
+
+        self.title_label = QLabel("Select an account")
+        f = self.title_label.font()
+        f.setPointSize(16)
+        f.setBold(True)
+        self.title_label.setFont(f)
+        v.addWidget(self.title_label)
+
+        self.table = QTableView()
+        self.table.setAlternatingRowColors(True)
+        self.table.setEditTriggers(QTableView.NoEditTriggers)
+        self.table.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._register_menu)
+        self.table.horizontalHeader().setStretchLastSection(False)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
+        v.addWidget(self.table)
+        splitter.addWidget(right)
+        splitter.setStretchFactor(1, 1)
+
+        # New transaction form
+        form = QHBoxLayout()
+        self.date_edit = QDateEdit()
+        self.date_edit.setDisplayFormat("yyyy-MM-dd")
+        self.date_edit.setDate(QDate.currentDate())
+        self.date_edit.setCalendarPopup(True)
+        self.payee_edit = QLineEdit()
+        self.payee_edit.setPlaceholderText("Payee")
+        self.category_combo = QComboBox()
+        self.amount_edit = QLineEdit()
+        self.amount_edit.setPlaceholderText("Amount (e.g. -12.50)")
+        self.direction = QComboBox()
+        self.direction.addItems(["Withdrawal", "Deposit"])
+        self.transfer_combo = QComboBox()
+        self.transfer_combo.addItem("—", None)
+        for a in self.repo.accounts():
+            self.transfer_combo.addItem(self._transfer_label(a["name"]), a["id"])
+        self.transfer_combo.setToolTip("Select an account to make this a transfer")
+        self.direction.currentIndexChanged.connect(self._refresh_transfer_labels)
+        btn_add = QPushButton("Add")
+        btn_add.clicked.connect(self.add_transaction)
+        for w in (self.date_edit, self.payee_edit, self.category_combo,
+                  self.amount_edit, self.direction, self.transfer_combo, btn_add):
+            form.addWidget(w)
+        v.addLayout(form)
+
+        self.setCentralWidget(splitter)
+        self.statusBar().showMessage("Ready")
+
+    # ---- Slots -----------------------------------------------------------
+
+    def _transfer_label(self, account_name: str) -> str:
+        prefix = ("Transfer to " if self.direction.currentIndex() == 0
+                  else "Transfer from ")
+        return prefix + account_name
+
+    def _refresh_transfer_labels(self):
+        """Keep the transfer combo wording in sync with Deposit/Withdrawal."""
+        current = self.transfer_combo.currentData()
+        self.transfer_combo.blockSignals(True)
+        for i in range(1, self.transfer_combo.count()):
+            acct_id = self.transfer_combo.itemData(i)
+            row = self.conn.execute(
+                "SELECT name FROM accounts WHERE id = ?", (acct_id,)
+            ).fetchone()
+            if row:
+                self.transfer_combo.setItemText(i, self._transfer_label(row["name"]))
+        idx = self.transfer_combo.findData(current)
+        self.transfer_combo.setCurrentIndex(max(idx, 0))
+        self.transfer_combo.blockSignals(False)
+
+    def _reload_accounts(self):
+        self.account_tree.clear()
+        self._acct_items = {}
+        group = QTreeWidgetItem(self.account_tree, ["Banking"])
+        group.setFirstColumnSpanned(True)
+        for acct in self.repo.accounts():
+            bal = self.repo.account_balance(acct["id"])
+            item = QTreeWidgetItem(group, [
+                f"{acct['name']}   ({cents_to_str(bal)})"
+            ])
+            item.setData(0, Qt.UserRole, acct["id"])
+            self._acct_items[acct["id"]] = item
+        self.account_tree.expandAll()
+        # keep the current account selected across reloads
+        if self.current_account_id in self._acct_items:
+            self.account_tree.setCurrentItem(self._acct_items[self.current_account_id])
+        self._reload_categories()
+        current = self.transfer_combo.currentData()
+        self.transfer_combo.blockSignals(True)
+        self.transfer_combo.clear()
+        self.transfer_combo.addItem("—", None)
+        for a in self.repo.accounts():
+            self.transfer_combo.addItem(self._transfer_label(a["name"]), a["id"])
+        idx = self.transfer_combo.findData(current)
+        self.transfer_combo.setCurrentIndex(max(idx, 0))
+        self.transfer_combo.blockSignals(False)
+
+    def _reload_categories(self):
+        self.category_combo.clear()
+        self.category_combo.addItem("Uncategorized", None)
+        for cat in self.repo.categories():
+            label = (cat["parent_name"] + " : " + cat["name"]) if cat["parent_name"] else cat["name"]
+            self.category_combo.addItem(label, cat["id"])
+
+    def _on_account_selected(self):
+        items = self.account_tree.selectedItems()
+        if not items:
+            return
+        acct_id = items[0].data(0, Qt.UserRole)
+        if acct_id is None:
+            return
+        self.current_account_id = acct_id
+        acct = self.conn.execute(
+            "SELECT name, type FROM accounts WHERE id = ?", (acct_id,)
+        ).fetchone()
+        self.title_label.setText(
+            f"{acct['name']} — {ACCOUNT_TYPE_LABELS[acct['type']]}"
+        )
+        self.model = RegisterModel(self.repo, acct_id)
+        self.table.setModel(self.model)
+        self.table.resizeColumnsToContents()
+        bal = cents_to_str(self.repo.account_balance(acct_id))
+        self.statusBar().showMessage(f"Balance: {bal}")
+
+    def add_transaction(self):
+        if self.current_account_id is None:
+            QMessageBox.information(self, "Argent", "Select an account first.")
+            return
+        payee = self.payee_edit.text().strip()
+        amount_text = self.amount_edit.text().strip()
+        if not payee or not amount_text:
+            QMessageBox.warning(self, "Argent", "Enter a payee and an amount.")
+            return
+        try:
+            cents = _money_to_cents(amount_text)
+        except ParseError:
+            QMessageBox.warning(self, "Argent", "Amount must be a number.")
+            return
+        if self.direction.currentIndex() == 0 and cents > 0:
+            cents = -cents
+        if self.direction.currentIndex() == 1 and cents < 0:
+            cents = -cents
+        to_account = self.transfer_combo.currentData()
+        try:
+            if to_account is not None and to_account != self.current_account_id:
+                # Honour the Withdrawal/Deposit selector: a withdrawal leaves
+                # the selected account, a deposit arrives in it.
+                if self.direction.currentIndex() == 0:
+                    from_id, to_id = self.current_account_id, to_account
+                else:
+                    from_id, to_id = to_account, self.current_account_id
+                self.repo.add_transfer(
+                    from_account=from_id,
+                    to_account=to_id,
+                    date_iso=self.date_edit.date().toString("yyyy-MM-dd"),
+                    amount_cents=abs(cents),
+                    memo=payee,
+                )
+                self.transfer_combo.setCurrentIndex(0)
+            elif to_account == self.current_account_id:
+                QMessageBox.warning(self, "Argent",
+                                    "Choose a different account to transfer to.")
+                return
+            else:
+                self.repo.add_transaction(
+                    account_id=self.current_account_id,
+                    date_iso=self.date_edit.date().toString("yyyy-MM-dd"),
+                    payee_text=payee,
+                    amount_cents=cents,
+                    category_id=self.category_combo.currentData(),
+                    memo="",
+                )
+        except ValueError as e:
+            QMessageBox.warning(self, "Argent", str(e))
+            return
+        self.payee_edit.clear()
+        self.amount_edit.clear()
+        self._on_account_selected()
+        self._reload_accounts()
+
+    def _register_menu(self, pos):
+        """Right-click on the register: delete a transaction."""
+        if self.current_account_id is None or self.model is None:
+            return
+        idx = self.table.indexAt(pos)
+        tx_id = self.model.tx_id_at(idx.row()) if idx.isValid() else None
+        if tx_id is None:
+            return
+        menu = QMenu(self)
+        act_delete = menu.addAction("Delete Transaction…")
+        act_edit = menu.addAction("Edit Transaction…")
+        chosen = menu.exec(self.table.viewport().mapToGlobal(pos))
+        if chosen == act_delete:
+            if QMessageBox.question(
+                self, "Argent", "Delete this transaction?",
+                QMessageBox.Yes | QMessageBox.No,
+            ) == QMessageBox.Yes:
+                self.repo.delete_transaction(tx_id)
+                self._on_account_selected()
+                self._reload_accounts()
+        elif chosen == act_edit:
+            self._edit_transaction(tx_id)
+
+    def _edit_transaction(self, tx_id: int):
+        """Edit a plain transaction (transfers and trades excluded)."""
+        row = self.conn.execute(
+            "SELECT * FROM transactions WHERE id = ?", (tx_id,)).fetchone()
+        if row is None:
+            return
+        if row["transfer_account_id"] is not None or row["security_id"] is not None:
+            QMessageBox.information(
+                self, "Argent",
+                "Transfers and investment trades cannot be edited here.")
+            return
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Edit Transaction")
+        form = QFormLayout(dlg)
+        date_edit = QDateEdit()
+        date_edit.setDisplayFormat("yyyy-MM-dd")
+        date_edit.setDate(QDate.fromString(row["date"], "yyyy-MM-dd"))
+        payee_edit = QLineEdit(row["payee_text"])
+        amount_edit = QLineEdit(f"{row['amount_cents'] / 100:.2f}")
+        category_combo = QComboBox()
+        category_combo.addItem("Uncategorized", None)
+        for cat in self.repo.categories():
+            label = (cat["parent_name"] + " : " + cat["name"]) if cat["parent_name"] else cat["name"]
+            category_combo.addItem(label, cat["id"])
+        idx = category_combo.findData(row["category_id"])
+        category_combo.setCurrentIndex(max(idx, 0))
+        memo_edit = QLineEdit(row["memo"] or "")
+        form.addRow("Date:", date_edit)
+        form.addRow("Payee:", payee_edit)
+        form.addRow("Amount:", amount_edit)
+        form.addRow("Category:", category_combo)
+        form.addRow("Memo:", memo_edit)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(dlg.accept)
+        buttons.rejected.connect(dlg.reject)
+        form.addRow(buttons)
+        while dlg.exec():
+            try:
+                cents = _money_to_cents(amount_edit.text().strip())
+            except ParseError:
+                QMessageBox.warning(dlg, "Argent", "Amount must be a number.")
+                continue
+            try:
+                self.repo.update_transaction(
+                    tx_id,
+                    date_edit.date().toString("yyyy-MM-dd"),
+                    payee_edit.text(),
+                    cents,
+                    category_combo.currentData(),
+                    memo_edit.text(),
+                )
+            except ValueError as e:
+                QMessageBox.warning(dlg, "Argent", str(e))
+                continue
+            self._on_account_selected()
+            self._reload_accounts()
+            return
+
+    def save_backup(self):
+        """Snapshot the open database to a chosen file (safe while open)."""
+        import sqlite3
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save Backup", "", "Argent file (*.money)"
+        )
+        if not path:
+            return
+        if not path.endswith(".money"):
+            path += ".money"
+        try:
+            dest = sqlite3.connect(path)
+            with dest:
+                self.conn.backup(dest)
+            dest.close()
+        except (sqlite3.Error, OSError) as e:
+            QMessageBox.warning(self, "Argent", f"Backup failed: {e}")
+            return
+        self.statusBar().showMessage(f"Backup saved: {path}", 10000)
+
+    def reconcile_account(self):
+        if self.current_account_id is None:
+            QMessageBox.information(
+                self, "Argent", "Select an account to reconcile first."
+            )
+            return
+        dlg = ReconcileDialog(self.repo, self.current_account_id, self)
+        dlg.exec()
+        self._on_account_selected()
+
+    def clear_reconciliation(self):
+        if self.current_account_id is None:
+            QMessageBox.information(
+                self, "Argent", "Select an account first.")
+            return
+        if QMessageBox.question(
+            self, "Argent",
+            "Mark all reconciled transactions in this account as cleared again?",
+            QMessageBox.Yes | QMessageBox.No,
+        ) == QMessageBox.Yes:
+            n = self.repo.clear_reconciled(self.current_account_id)
+            self._on_account_selected()
+            QMessageBox.information(
+                self, "Argent", f"{n} transaction(s) marked cleared.")
+
+    def show_bills(self):
+        dlg = BillsWindow(self.repo, self)
+        dlg.exec()
+        self._reload_accounts()
+        if self.current_account_id is not None:
+            self._on_account_selected()
+
+    def show_loans(self):
+        dlg = LoansWindow(self.repo, self)
+        dlg.exec()
+        self._reload_accounts()
+
+    def show_portfolio(self):
+        dlg = PortfolioWindow(self.repo, self)
+        dlg.exec()
+        self._reload_accounts()
+
+    def import_file(self):
+        dlg = ImportDialog(self.repo, self)
+        dlg.exec()
+        self._reload_accounts()
+        if self.current_account_id is not None:
+            self._on_account_selected()
+
+    def show_reports(self):
+        dlg = ReportsWindow(self.repo, self)
+        dlg.exec()
+
+    def show_budget(self):
+        dlg = BudgetWindow(self.repo, self)
+        dlg.exec()
+        self._reload_accounts()
+
+    def manage_categories(self):
+        dlg = CategoriesDialog(self.repo, self)
+        dlg.exec()
+        self._reload_categories()
+
+    def new_account(self):
+        dlg = NewAccountDialog(self)
+        while dlg.exec():
+            name, type_, cents = dlg.values()
+            if not name:
+                QMessageBox.warning(dlg, "Argent", "Enter an account name.")
+                continue
+            if cents is None:
+                QMessageBox.warning(dlg, "Argent", "Opening balance must be a number.")
+                continue
+            try:
+                self.repo.add_account(name, type_, cents)
+            except ValueError as e:
+                QMessageBox.warning(dlg, "Argent", str(e))
+                continue
+            self._reload_accounts()
+            return
+
+    def delete_account(self):
+        items = self.account_tree.selectedItems()
+        if not items or items[0].data(0, Qt.UserRole) is None:
+            QMessageBox.information(self, "Argent", "Select an account to delete.")
+            return
+        acct_id = items[0].data(0, Qt.UserRole)
+        # warn about what will be detached before confirming
+        loans = self.conn.execute(
+            "SELECT COUNT(*) AS n FROM loans WHERE account_id = ?", (acct_id,)
+        ).fetchone()["n"]
+        bills = self.conn.execute(
+            "SELECT COUNT(*) AS n FROM bills WHERE account_id = ?", (acct_id,)
+        ).fetchone()["n"]
+        warn = ""
+        if loans or bills:
+            warn = (f"\n\n{loans} loan(s) and {bills} bill(s) are linked to "
+                    "this account and will be detached (kept, but no longer "
+                    "posting to it).")
+        ok = QMessageBox.question(
+            self, "Argent",
+            "Delete this account and all its transactions?" + warn,
+            QMessageBox.Yes | QMessageBox.No,
+        )
+        if ok == QMessageBox.Yes:
+            try:
+                self.repo.delete_account(acct_id)
+            except Exception as e:
+                QMessageBox.warning(self, "Argent", f"Could not delete account: {e}")
+                return
+            self.current_account_id = None
+            self.title_label.setText("Select an account")
+            self.table.setModel(None)
+            self._reload_accounts()
+
+
+def run(db_path: str) -> None:
+    from PySide6.QtWidgets import QApplication
+    app = QApplication(sys.argv)
+    win = MainWindow(db_path)
+    win.show()
+    sys.exit(app.exec())

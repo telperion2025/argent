@@ -6,7 +6,7 @@ menu, every dialog field, every rule the program enforces, a hands-on
 tutorial that takes you from an empty file to a fully set-up, reconciled,
 budgeted money file, and a troubleshooting guide.*
 
-*Written for Argent V0.15.2 — detailed edition 4.*
+*Written for Argent V0.16.0 — detailed edition 4.*
 
 *What this edition adds: a one-page quick start; screenshots of every
 major window (from the app's own offscreen captures); a recipes chapter
@@ -27,7 +27,7 @@ If you read nothing else, read this.
 1. **Open or create your file** — from the repository checkout:
 
    ```bash
-   python3 -m moneyclone ~/Documents/finances.money
+   python3 -m argent ~/Documents/finances.money
    ```
 
 2. **Create an account**: File → New Account… → name it, pick
@@ -126,9 +126,9 @@ plain SQLite database:
 From the repository checkout:
 
 ```bash
-cd argent          # the repository root (the package is moneyclone/)
+cd argent          # the repository root (the package is argent/)
 pip install PySide6
-python3 -m moneyclone ~/Documents/finances.money
+python3 -m argent ~/Documents/finances.money
 ```
 
 Or, if you installed the package (`pip install .`):
@@ -951,7 +951,7 @@ a report can never disagree with the register by a rounding cent.
 Restoring is just opening the backup file:
 
 ```bash
-python3 -m moneyclone ~/Documents/finances-2026-11-29.money
+python3 -m argent ~/Documents/finances-2026-11-29.money
 ```
 
 to inspect it, or — if the working file is damaged — close Argent,
@@ -1287,7 +1287,7 @@ given at each step so you can check as you go.
 ### Step 1 — Start a file and create accounts
 
 ```bash
-python3 -m moneyclone ~/Documents/tutorial.money
+python3 -m argent ~/Documents/tutorial.money
 ```
 
 Create three accounts (**File → New Account…**):
@@ -1482,7 +1482,7 @@ guard held. Then reconcile as in Step 6.
 works:
 
 ```bash
-python3 -m moneyclone ~/Documents/tutorial-2026-11-29.money
+python3 -m argent ~/Documents/tutorial-2026-11-29.money
 ```
 
 Everything is there — accounts, budget, loan, securities, reports.
@@ -1512,7 +1512,7 @@ start your real file exactly the same way.
 | **Account won't delete** | Survey the warning: loans/bills detach automatically, transfers partially survive — read Section 4 and back up first. |
 | **Budget shows a 100× too-large amount** | You typed `150,00` in an older version; V0.14 fixed the decimal-comma budget cells — check the version, then correct the cell. |
 | **Two Macs, one synced file** | Close Argent on one machine before opening on the other; let sync settle in between. Never run two copies on one file at once. |
-| **A backup won't open** | It's a complete file — open it directly (`python3 -m moneyclone backup.money`). If it was interrupted mid-write, use the previous backup. |
+| **A backup won't open** | It's a complete file — open it directly (`python3 -m argent backup.money`). If it was interrupted mid-write, use the previous backup. |
 
 If something crashes: the test suite (`python3 run_tests.py`) is the
 fastest health check, and File → Save Backup Copy before risky

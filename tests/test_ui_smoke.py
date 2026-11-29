@@ -42,8 +42,8 @@ class TestUISmoke(unittest.TestCase):
 
     def setUp(self):
         import tempfile
-        from moneyclone.core.db import connect
-        from moneyclone.core.repository import Repository
+        from argent.core.db import connect
+        from argent.core.repository import Repository
         self._tmp = tempfile.TemporaryDirectory()
         self.db_path = os.path.join(self._tmp.name, "smoke.money")
         self.conn = connect(self.db_path)
@@ -58,7 +58,7 @@ class TestUISmoke(unittest.TestCase):
         self._tmp.cleanup()
 
     def _win(self):
-        from moneyclone.ui.main_window import MainWindow
+        from argent.ui.main_window import MainWindow
         win = MainWindow(self.db_path)
         self.addCleanup(win.close)
         return win
@@ -89,7 +89,7 @@ class TestUISmoke(unittest.TestCase):
         self.assertEqual(rows[-1]["amount_cents"], -1250)
 
     def test_budget_window_constructs(self):
-        from moneyclone.ui.budget_window import BudgetWindow
+        from argent.ui.budget_window import BudgetWindow
         w = BudgetWindow(self.repo)
         w.close()
 
@@ -97,7 +97,7 @@ class TestUISmoke(unittest.TestCase):
         # the grid must let _money_to_cents handle separators: stripping
         # commas used to turn "R150,00" into R15,000.00 (100x too large)
         from PySide6.QtCore import Qt
-        from moneyclone.ui.budget_window import BudgetWindow
+        from argent.ui.budget_window import BudgetWindow
         w = BudgetWindow(self.repo)
         idx = w.model.index(0, 1)
         cat_id = w.model._rows[0]["category_id"]
@@ -114,40 +114,40 @@ class TestUISmoke(unittest.TestCase):
         w.close()
 
     def test_reports_window_all_reports(self):
-        from moneyclone.ui.reports_window import ReportsWindow
+        from argent.ui.reports_window import ReportsWindow
         w = ReportsWindow(self.repo)
         for row in range(w.report_list.count()):
             w.report_list.setCurrentRow(row)
         w.close()
 
     def test_portfolio_window(self):
-        from moneyclone.ui.portfolio_window import PortfolioWindow
+        from argent.ui.portfolio_window import PortfolioWindow
         w = PortfolioWindow(self.repo)
         w.close()
 
     def test_loans_window(self):
-        from moneyclone.ui.loans_window import LoansWindow
+        from argent.ui.loans_window import LoansWindow
         w = LoansWindow(self.repo)
         w.close()
 
     def test_bills_window(self):
-        from moneyclone.ui.bills_window import BillsWindow
+        from argent.ui.bills_window import BillsWindow
         w = BillsWindow(self.repo)
         w.reload()
         w.close()
 
     def test_import_dialog(self):
-        from moneyclone.ui.import_dialog import ImportDialog
+        from argent.ui.import_dialog import ImportDialog
         d = ImportDialog(self.repo)
         d.close()
 
     def test_categories_dialog(self):
-        from moneyclone.ui.categories_dialog import CategoriesDialog
+        from argent.ui.categories_dialog import CategoriesDialog
         d = CategoriesDialog(self.repo)
         d.close()
 
     def test_reconcile_dialog(self):
-        from moneyclone.ui.reconcile_dialog import ReconcileDialog
+        from argent.ui.reconcile_dialog import ReconcileDialog
         d = ReconcileDialog(self.repo, self.acct)
         d.check_all()
         d.refresh_summary()
@@ -158,7 +158,7 @@ class TestUISmoke(unittest.TestCase):
         # itemChanged fires during _load(); refresh_summary() must not
         # dereference checkbox items for rows that are not populated yet
         import sys
-        from moneyclone.ui.reconcile_dialog import ReconcileDialog
+        from argent.ui.reconcile_dialog import ReconcileDialog
         for i in range(4):
             self.repo.add_transaction(self.acct, f"2026-01-{10 + i:02d}",
                                       f"Payee {i}", -100 * (i + 1), None)
@@ -205,7 +205,7 @@ class TestUISmoke(unittest.TestCase):
         self.assertEqual(self.repo.account_balance(other), 0)
 
     def test_new_account_dialog_rejects_nonfinite_amount(self):
-        from moneyclone.ui.main_window import NewAccountDialog
+        from argent.ui.main_window import NewAccountDialog
         dlg = NewAccountDialog()
         dlg.name.setText("Bad")
         dlg.start.setText("inf")
@@ -215,8 +215,8 @@ class TestUISmoke(unittest.TestCase):
     def test_category_delete_guards_budget_history(self):
         from unittest.mock import patch
         from PySide6.QtWidgets import QMessageBox
-        from moneyclone.core.budgets import Budgets
-        from moneyclone.ui.categories_dialog import CategoriesDialog
+        from argent.core.budgets import Budgets
+        from argent.ui.categories_dialog import CategoriesDialog
         cat_id = self.repo.find_category_by_path("Food : Groceries")
         Budgets(self.conn).set_budget(cat_id, "2026-11", 10000)
         d = CategoriesDialog(self.repo)
@@ -234,8 +234,8 @@ class TestUISmoke(unittest.TestCase):
     def test_negative_price_warns_instead_of_crashing(self):
         from unittest.mock import patch
         from PySide6.QtWidgets import QInputDialog, QMessageBox
-        from moneyclone.core.investments import Investments
-        from moneyclone.ui.portfolio_window import PortfolioWindow
+        from argent.core.investments import Investments
+        from argent.ui.portfolio_window import PortfolioWindow
         inv = Investments(self.conn)
         sec = inv.add_security("ACME")
         w = PortfolioWindow(self.repo)
@@ -250,8 +250,8 @@ class TestUISmoke(unittest.TestCase):
         w.close()
 
     def test_portfolio_red_colour_only_on_negative_column(self):
-        from moneyclone.core.investments import Investments
-        from moneyclone.ui.portfolio_window import PortfolioWindow
+        from argent.core.investments import Investments
+        from argent.ui.portfolio_window import PortfolioWindow
         inv = Investments(self.conn)
         sec = inv.add_security("LOSS")
         inv.buy(self.invest, sec, "2026-01-05", 10, 5000)

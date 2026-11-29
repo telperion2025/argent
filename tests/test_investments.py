@@ -1,7 +1,7 @@
 """Investment tests: cost basis, realized/unrealized gains, prices CSV."""
 
-from moneyclone.core.investments import Investments
-from moneyclone.core.repository import Repository
+from argent.core.investments import Investments
+from argent.core.repository import Repository
 from tests.harness import ArgentTestCase
 
 

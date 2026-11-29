@@ -2,7 +2,7 @@
 
 import datetime
 
-from moneyclone.core.loans import Loans, monthly_payment
+from argent.core.loans import Loans, monthly_payment
 from tests.harness import ArgentTestCase
 
 
@@ -103,7 +103,7 @@ class TestSchedule(ArgentTestCase):
             self.loans.record_payment(loan, "2026-03-01", 1)
 
     def test_add_months_short_months(self):
-        from moneyclone.core.loans import _add_months
+        from argent.core.loans import _add_months
         self.assertEqual(_add_months(datetime.date(2026, 1, 31), 1),
                          datetime.date(2026, 2, 28))
         self.assertEqual(_add_months(datetime.date(2024, 1, 31), 1),

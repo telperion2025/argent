@@ -1,7 +1,7 @@
 """Report tests: spending, cash flow, net worth series."""
 
-from moneyclone.core.reports import Reports
-from moneyclone.core.repository import Repository
+from argent.core.reports import Reports
+from argent.core.repository import Repository
 from tests.harness import ArgentTestCase
 
 
@@ -49,7 +49,7 @@ class TestCashFlow(ReportCase):
 
 class TestNetWorthSeries(ReportCase):
     def test_series_with_prices_known_by_date(self):
-        from moneyclone.core.investments import Investments
+        from argent.core.investments import Investments
         inv = self.repo.add_account("Broker", "investment", 0)
         invops = Investments(self.conn)
         sec = invops.add_security("ACME")
