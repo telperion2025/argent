@@ -10,7 +10,7 @@ from PySide6.QtCore import Qt, QDate
 from PySide6.QtWidgets import (
     QMainWindow, QSplitter, QTreeWidget, QTreeWidgetItem, QTableView, QHeaderView,
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QDateEdit, QComboBox,
-    QPushButton, QMessageBox, QDialog, QFormLayout, QDialogButtonBox,
+    QPushButton, QMessageBox, QDialog, QFormLayout, QDialogButtonBox, QMenu,
 )
 
 from ..core.db import connect
@@ -62,6 +62,7 @@ class MainWindow(QMainWindow):
         self.conn = connect(db_path)
         self.repo = Repository(self.conn)
         self.current_account_id = None
+        self.model = None
 
         self._build_menu()
         self._build_ui()
@@ -132,6 +133,8 @@ class MainWindow(QMainWindow):
         self.table = QTableView()
         self.table.setAlternatingRowColors(True)
         self.table.setEditTriggers(QTableView.NoEditTriggers)
+        self.table.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._register_menu)
         self.table.horizontalHeader().setStretchLastSection(False)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
         v.addWidget(self.table)
@@ -270,6 +273,25 @@ class MainWindow(QMainWindow):
         self.amount_edit.clear()
         self._on_account_selected()
         self._reload_accounts()
+
+    def _register_menu(self, pos):
+        """Right-click on the register: delete a transaction."""
+        if self.current_account_id is None or self.model is None:
+            return
+        idx = self.table.indexAt(pos)
+        tx_id = self.model.tx_id_at(idx.row()) if idx.isValid() else None
+        if tx_id is None:
+            return
+        menu = QMenu(self)
+        act_delete = menu.addAction("Delete Transaction…")
+        if menu.exec(self.table.viewport().mapToGlobal(pos)) != act_delete:
+            return
+        if QMessageBox.question(
+            self, "Argent", "Delete this transaction?", QMessageBox.Yes | QMessageBox.No
+        ) == QMessageBox.Yes:
+            self.repo.delete_transaction(tx_id)
+            self._on_account_selected()
+            self._reload_accounts()
 
     def reconcile_account(self):
         if self.current_account_id is None:

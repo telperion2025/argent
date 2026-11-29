@@ -19,8 +19,12 @@ class ImportError_(Exception):
 
 def _money_to_cents(value: str) -> int:
     """Parse a money string into cents. Handles 'R 25.00', '-1,234.56',
-    European '34,50' (decimal comma) and mixed '1.234,56'."""
-    v = value.strip()
+    '-R 25.00', '(1,234.56)' and '1,234.56-' (negative styles), European
+    '34,50' (decimal comma) and mixed '1.234,56'."""
+    s = value.strip()
+    neg = (s.startswith("-") or s.startswith("(")
+           or s.endswith("-") or s.endswith(")"))
+    v = s.lstrip("-(").rstrip("-)").strip()
     v = v.replace("ZAR", "").replace("R", "")  # ZAR first: R alone eats the ZA
     v = v.replace(" ", "").replace("$", "").lstrip("+")
     if "," in v and "." in v:
@@ -37,9 +41,10 @@ def _money_to_cents(value: str) -> int:
         else:
             v = v.replace(",", "")
     try:
-        return int(round(float(v) * 100))
+        cents = int(round(float(v) * 100))
     except ValueError:
         raise ImportError_(f"Cannot parse amount: {value!r}")
+    return -cents if neg else cents
 
 
 def _parse_date(raw: str, prefer: Optional[str] = None) -> str:

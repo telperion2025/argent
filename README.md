@@ -98,6 +98,7 @@ Run the full harness (core unit tests + compile check of every source file):
 
 - `--core` runs only the stdlib unit tests under `tests/` (no Qt needed).
 - `--ui` byte-compiles all sources, catching syntax errors even without PySide6 installed.
+- V0.9 fixes: delete-transaction (right-click in register) now unlinks the surviving transfer leg; reconcile dialog reads amounts from data not display text (zero-amount rows crashed); negative amount styles "-R 25.00", "(1,234.56)", "1,234.56-" parse; cancelling the loan extra-principal prompt aborts the payment; FK enforcement covered by a test.
 - V0.8 adds a permanent regression suite covering all bugs found in earlier
   review passes (register layout, account deletion FKs, net worth with
   securities, payee memory, cash-flow/uncategorized, invalid dates, QIF

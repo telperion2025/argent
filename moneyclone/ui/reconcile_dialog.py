@@ -79,6 +79,8 @@ class ReconcileDialog(QDialog):
         rows = self.repo.unreconciled(self.account_id)
         self.table.setRowCount(len(rows))
         self._tx_ids = []
+        self._amounts = []  # signed cents per row: the display text is not
+                           # round-trippable (zero-amount rows show no number)
         for i, r in enumerate(rows):
             chk = QTableWidgetItem()
             chk.setFlags(Qt.ItemIsEnabled | Qt.ItemIsUserCheckable)
@@ -93,6 +95,7 @@ class ReconcileDialog(QDialog):
             self.table.setItem(i, 4, QTableWidgetItem(
                 cents_to_str(-amt) if amt < 0 else ""))
             self._tx_ids.append(r["id"])
+            self._amounts.append(r["amount_cents"])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.refresh_summary()
 
@@ -112,11 +115,7 @@ class ReconcileDialog(QDialog):
         return total
 
     def _row_amount(self, r: int) -> int:
-        dep = self.table.item(r, 3).text()
-        wd = self.table.item(r, 4).text()
-        if dep:
-            return int(round(float(dep.replace(",", "")) * 100))
-        return -int(round(float(wd.replace(",", "")) * 100))
+        return self._amounts[r]
 
     def refresh_summary(self):
         txt = self.statement_edit.text().strip().replace(",", "")

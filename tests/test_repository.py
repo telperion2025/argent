@@ -121,6 +121,34 @@ class TestRepository(ArgentTestCase):
             self.conn.execute("SELECT account_id FROM bills WHERE id=?",
                               (bill_id,)).fetchone()["account_id"], None)
 
+    def test_delete_transfer_leg_unlinks_survivor(self):
+        # regression: deleting one leg hit an FK violation (or left the
+        # survivor wrongly excluded from reports as a "transfer")
+        out_id, in_id = self.repo.add_transfer(self.acct, self.other,
+                                              "2026-01-10", 5000)
+        self.repo.delete_transaction(out_id)
+        survivor = self.conn.execute(
+            "SELECT * FROM transactions WHERE id = ?", (in_id,)).fetchone()
+        self.assertIsNotNone(survivor)
+        self.assertIsNone(survivor["transfer_pair_id"])
+        self.assertIsNone(survivor["transfer_account_id"])
+        # the survivor now counts in reports as a plain deposit
+        from moneyclone.core.reports import Reports
+        rows = Reports(self.conn).spending_by_category("2026-01-01", "2026-01-31")
+        self.assertEqual(len(rows), 0)  # positive amount: not spending; but
+        inc = Reports(self.conn).cash_flow(2026)
+        self.assertEqual(inc[0]["income"], 5000)
+
+    def test_foreign_keys_enforced_after_connect(self):
+        # makes the account-deletion regression test meaningful
+        import sqlite3
+        pragma = self.conn.execute("PRAGMA foreign_keys").fetchone()[0]
+        self.assertEqual(pragma, 1)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.conn.execute(
+                "INSERT INTO transactions (account_id, date, amount_cents) "
+                "VALUES (9999, '2026-01-01', -100)")
+
     def test_reconcile_helpers(self):
         t1 = self.repo.add_transaction(self.acct, "2026-01-05", "A", -2500, None)
         t2 = self.repo.add_transaction(self.acct, "2026-01-06", "B", 5000, None)

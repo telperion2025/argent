@@ -16,6 +16,10 @@ class TestMoneyParsing(ArgentTestCase):
         self.assertEqual(_money_to_cents("R 25.00"), 2500)
         self.assertEqual(_money_to_cents("ZAR 1,000.00"), 100000)
         self.assertEqual(_money_to_cents("1,234"), 123400)      # thousands only
+        # negative styles seen on SA/UK statements
+        self.assertEqual(_money_to_cents("-R 25.00"), -2500)
+        self.assertEqual(_money_to_cents("(1,234.56)"), -123456)
+        self.assertEqual(_money_to_cents("1,234.56-"), -123456)
         with self.assertRaises(ImportError_):
             _money_to_cents("abc")
 

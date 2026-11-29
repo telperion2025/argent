@@ -39,6 +39,12 @@ class RegisterModel(QAbstractTableModel):
             balances.append(running)
         return balances
 
+    def tx_id_at(self, row: int):
+        """Transaction id for a display row, or None (empty/edit rows)."""
+        if 0 <= row < len(self._rows):
+            return self._rows[row]["id"]
+        return None
+
     # Qt model plumbing ---------------------------------------------------
 
     def rowCount(self, parent=QModelIndex()):

@@ -123,7 +123,22 @@ class Repository:
         self.conn.commit()
 
     def delete_transaction(self, transaction_id: int) -> None:
-        self.conn.execute("DELETE FROM transactions WHERE id = ?", (transaction_id,))
+        """Delete a transaction. If it is one leg of a transfer, the other
+        leg survives as a plain transaction (cross-links cleared) — otherwise
+        its transfer_pair_id reference would block the delete."""
+        pair = self.conn.execute(
+            "SELECT transfer_pair_id FROM transactions WHERE id = ?",
+            (transaction_id,),
+        ).fetchone()
+        if pair and pair["transfer_pair_id"]:
+            self.conn.execute(
+                "UPDATE transactions SET transfer_pair_id = NULL, "
+                "transfer_account_id = NULL WHERE id = ?",
+                (pair["transfer_pair_id"],),
+            )
+        self.conn.execute(
+            "DELETE FROM transactions WHERE id = ?", (transaction_id,)
+        )
         self.conn.commit()
 
     def find_category_by_path(self, path: str) -> Optional[int]:

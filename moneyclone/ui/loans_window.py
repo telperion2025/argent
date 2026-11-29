@@ -200,7 +200,9 @@ class LoansWindow(QDialog):
             "Extra toward principal this month (blank for none):",
         )
         extra = 0
-        if ok and extra_txt.strip():
+        if not ok:
+            return  # cancelling the extra prompt aborts the whole payment
+        if extra_txt.strip():
             try:
                 extra = int(round(float(extra_txt.replace(",", "")) * 100))
             except ValueError:
