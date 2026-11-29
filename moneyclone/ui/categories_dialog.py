@@ -86,10 +86,16 @@ class CategoriesDialog(QDialog):
         parent = self.repo.conn.execute(
             "SELECT income FROM categories WHERE id = ?", (parent_id,)
         ).fetchone()
-        self.repo.conn.execute(
-            "INSERT INTO categories (name, parent_id, income) VALUES (?, ?, ?)",
-            (name.strip(), parent_id, parent["income"]),
-        )
+        try:
+            self.repo.conn.execute(
+                "INSERT INTO categories (name, parent_id, income) VALUES (?, ?, ?)",
+                (name.strip(), parent_id, parent["income"]),
+            )
+        except Exception:
+            self.repo.conn.rollback()
+            QMessageBox.warning(self, "Categories",
+                                "A category with that name already exists there.")
+            return
         self.repo.conn.commit()
         self._reload()
 
@@ -119,9 +125,16 @@ class CategoriesDialog(QDialog):
         name, ok = QInputDialog.getText(self, "Rename Category", "New name:", QLineEdit.Normal, old)
         if not ok or not name.strip():
             return
-        self.repo.conn.execute(
-            "UPDATE categories SET name = ? WHERE id = ?", (name.strip(), cat_id)
-        )
+        try:
+            self.repo.conn.execute(
+                "UPDATE categories SET name = ? WHERE id = ?",
+                (name.strip(), cat_id),
+            )
+        except Exception:
+            self.repo.conn.rollback()
+            QMessageBox.warning(self, "Categories",
+                                "A category with that name already exists.")
+            return
         self.repo.conn.commit()
         self._reload()
 

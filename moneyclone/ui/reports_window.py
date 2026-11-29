@@ -157,6 +157,8 @@ class ReportsWindow(QDialog):
         chart.addAxis(axis_x, Qt.AlignBottom)
         series.attachAxis(axis_x)
         axis_y = QValueAxis()
+        vals = [v for d in data for v in (d["income"] / 100.0, d["expenses"] / 100.0)]
+        axis_y.setRange(0, max(vals) * 1.1 if max(vals) > 0 else 10)
         chart.addAxis(axis_y, Qt.AlignLeft)
         series.attachAxis(axis_y)
         chart.setTitle("Income vs Expenses")
@@ -193,6 +195,12 @@ class ReportsWindow(QDialog):
         chart.addAxis(axis_x, Qt.AlignBottom)
         series.attachAxis(axis_x)
         axis_y = QValueAxis()
+        vals = [d["net_worth"] / 100.0 for d in data]
+        lo, hi = min(vals), max(vals)
+        if lo == hi:
+            lo, hi = lo - 10, hi + 10
+        axis_y.setRange(lo * 1.05 if lo > 0 else lo * 0.95,
+                        hi * 1.05 if hi > 0 else hi * 0.95)
         chart.addAxis(axis_y, Qt.AlignLeft)
         series.attachAxis(axis_y)
         chart.setTitle("Net Worth")

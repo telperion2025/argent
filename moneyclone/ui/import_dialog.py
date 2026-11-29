@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import os
 
 from PySide6.QtWidgets import (
@@ -42,6 +43,12 @@ class ImportDialog(QDialog):
         self.date_order.addItem("Dates: Day/Month/Year (SA, UK)", "dmy")
         self.date_order.addItem("Dates: Month/Day/Year (US)", "mdy")
         top.addWidget(self.date_order)
+        self.dedup_check = QCheckBox("Skip duplicates")
+        self.dedup_check.setChecked(True)
+        self.dedup_check.setToolTip(
+            "Skip rows that exactly match an existing transaction "
+            "(same date, payee and amount).")
+        top.addWidget(self.dedup_check)
         self.pick_btn = QPushButton("Choose file…")
         self.pick_btn.clicked.connect(self.pick_file)
         top.addWidget(self.pick_btn)
@@ -121,8 +128,11 @@ class ImportDialog(QDialog):
 
     def _fill_csv_columns(self):
         header = self.header_check.isChecked()
+        # use csv.reader for the preview (the parser does too) — a naive
+        # split() breaks on quoted fields
         first_line = self._text.splitlines()[0] if self._text else ""
-        cols = first_line.split(self._delimiter or ",")
+        cols = next(csv.reader([first_line],
+                                delimiter=self._delimiter or ","))
         for combo in self.mapping_combos.values():
             combo.blockSignals(True)
             combo.clear()
@@ -204,7 +214,8 @@ class ImportDialog(QDialog):
                 self, "Import", "Choose a file with transactions to import first."
             )
             return
-        result = self.repo.import_transactions(account_id, self._rows)
+        result = self.repo.import_transactions(
+            account_id, self._rows, skip_duplicates=self.dedup_check.isChecked())
         QMessageBox.information(
             self, "Import",
             f"Imported {result['imported']} transactions "

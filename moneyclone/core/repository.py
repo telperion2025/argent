@@ -22,10 +22,14 @@ class Repository:
         sql += " ORDER BY name"
         return self.conn.execute(sql).fetchall()
 
+    ACCOUNT_TYPES = ("checking", "savings", "credit", "investment")
+
     def add_account(self, name: str, type_: str, start_balance_cents: int = 0) -> int:
         name = name.strip()
         if not name:
             raise ValueError("account name required")
+        if type_ not in self.ACCOUNT_TYPES:
+            raise ValueError(f"invalid account type: {type_!r}")
         try:
             cur = self.conn.execute(
                 "INSERT INTO accounts (name, type, start_balance_cents) VALUES (?, ?, ?)",
@@ -35,6 +39,34 @@ class Repository:
             raise ValueError(f"account name already in use: {name}") from e
         self.conn.commit()
         return cur.lastrowid
+
+    def delete_account(self, account_id: int) -> None:
+        """Delete an account and all its transactions. Loans, bills and
+        transfer legs that reference it are detached (kept, unlinked)."""
+        self.conn.execute(
+            "UPDATE loans SET account_id = NULL WHERE account_id = ?",
+            (account_id,),
+        )
+        self.conn.execute(
+            "UPDATE transactions SET transfer_account_id = NULL "
+            "WHERE transfer_account_id = ?",
+            (account_id,),
+        )
+        # surviving transfer legs in OTHER accounts point at legs
+        # that are about to be cascade-deleted: clear the cross-link
+        self.conn.execute(
+            "UPDATE transactions SET transfer_pair_id = NULL "
+            "WHERE transfer_pair_id IN "
+            "  (SELECT id FROM transactions WHERE account_id = ?)",
+            (account_id,),
+        )
+        # bills attached to this account would block the delete too
+        self.conn.execute(
+            "UPDATE bills SET account_id = NULL WHERE account_id = ?",
+            (account_id,),
+        )
+        self.conn.execute("DELETE FROM accounts WHERE id = ?", (account_id,))
+        self.conn.commit()
 
     def account_balance(self, account_id: int) -> int:
         row = self.conn.execute(
@@ -153,6 +185,34 @@ class Repository:
         )
         self.conn.commit()
 
+    def update_transaction(self, transaction_id: int, date_iso: str,
+                          payee_text: str, amount_cents: int,
+                          category_id: Optional[int], memo: str = "") -> None:
+        """Edit a plain transaction (not transfers or investment trades)."""
+        check_cents(amount_cents)
+        check_iso_date(date_iso, "transaction date")
+        row = self.conn.execute(
+            "SELECT transfer_account_id, security_id FROM transactions "
+            "WHERE id = ?", (transaction_id,),
+        ).fetchone()
+        if row is None:
+            raise ValueError("transaction not found")
+        if row["transfer_account_id"] is not None or row["security_id"] is not None:
+            raise ValueError("transfers and investment trades cannot be edited here")
+        payee_text = payee_text.strip()
+        payee_id = None
+        if payee_text:
+            payee_id = self.find_or_create_payee(payee_text, category_id)
+        self.conn.execute(
+            """UPDATE transactions
+               SET date = ?, payee_id = ?, payee_text = ?, memo = ?,
+                   amount_cents = ?, category_id = ?
+               WHERE id = ?""",
+            (date_iso, payee_id, payee_text, memo, amount_cents,
+             category_id, transaction_id),
+        )
+        self.conn.commit()
+
     def find_category_by_path(self, path: str) -> Optional[int]:
         """Match 'Parent : Child' or 'Child' against existing categories."""
         if not path:
@@ -171,20 +231,24 @@ class Repository:
         ).fetchone()
         return row["id"] if row else None
 
-    def import_transactions(self, account_id: int, rows: list[dict]) -> dict:
+    def import_transactions(self, account_id: int, rows: list[dict],
+                            skip_duplicates: bool = True) -> dict:
         """Bulk import parsed statement rows. Skips exact duplicates already in
-        the account (same date, payee, amount). Returns counts."""
+        the account (same date, payee, amount) unless skip_duplicates is
+        False. Returns counts."""
         imported = skipped = 0
         for r in rows:
             payee = (r.get("payee") or "").strip()
-            dup = self.conn.execute(
-                """SELECT 1 FROM transactions
-                   WHERE account_id = ? AND date = ? AND amount_cents = ?
-                     AND (payee_text = ? OR (payee_id IS NOT NULL AND payee_id IN
-                        (SELECT id FROM payees WHERE name = ?)))
-                   LIMIT 1""",
-                (account_id, r["date"], r["amount_cents"], payee, payee),
-            ).fetchone()
+            dup = None
+            if skip_duplicates:
+                dup = self.conn.execute(
+                    """SELECT 1 FROM transactions
+                       WHERE account_id = ? AND date = ? AND amount_cents = ?
+                         AND (payee_text = ? OR (payee_id IS NOT NULL AND payee_id IN
+                            (SELECT id FROM payees WHERE name = ?)))
+                       LIMIT 1""",
+                    (account_id, r["date"], r["amount_cents"], payee, payee),
+                ).fetchone()
             if dup:
                 skipped += 1
                 continue

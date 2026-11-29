@@ -70,7 +70,7 @@ class Investments:
     def import_prices_csv(self, text: str) -> dict:
         """CSV columns: symbol,date,price (date optional, defaults to today).
         Prices in any of the importer's money formats."""
-        from .importers import _money_to_cents, _parse_date
+        from .importers import _money_to_cents, _parse_date, ImportError_
         import datetime
         today = datetime.date.today().isoformat()
 
@@ -82,7 +82,8 @@ class Investments:
                 return False
 
         updated = 0
-        for i, line in enumerate(l for l in text.splitlines() if l.strip()):
+        lines = [l for l in text.splitlines() if l.strip()]
+        for i, line in enumerate(lines):
             parts = [p.strip() for p in line.split(",")]
             if len(parts) < 2:
                 raise ValueError(f"Price row {i + 1}: expected symbol,price[,date]")
@@ -96,12 +97,33 @@ class Investments:
                 # symbol,price,date order (date optional)
                 price_txt = parts[1]
                 date_txt = parts[2] if len(parts) > 2 else ""
-            price = _money_to_cents(price_txt)
-            date_iso = _parse_date(date_txt) if date_txt else today
+            try:
+                price = _money_to_cents(price_txt)
+                date_iso = _parse_date(date_txt) if date_txt else today
+            except ImportError_ as e:
+                if i == 0 and updated == 0 and not _is_date(date_txt):
+                    # a standard "symbol,date,price" header row — skip it
+                    continue
+                raise ValueError(f"Price row {i + 1}: {e}") from e
             sec_id = self.add_security(symbol)
             self.record_price(sec_id, date_iso, price)
             updated += 1
         return {"updated": updated}
+
+    def delete_security_if_unused(self, security_id: int) -> bool:
+        """Remove a security that has no transactions and no prices (used to
+        clean up a security created by a trade that then failed validation)."""
+        txs = self.conn.execute(
+            "SELECT COUNT(*) AS n FROM transactions WHERE security_id = ?",
+            (security_id,)).fetchone()["n"]
+        prices = self.conn.execute(
+            "SELECT COUNT(*) AS n FROM prices WHERE security_id = ?",
+            (security_id,)).fetchone()["n"]
+        if txs or prices:
+            return False
+        self.conn.execute("DELETE FROM securities WHERE id = ?", (security_id,))
+        self.conn.commit()
+        return True
 
     # ---- Transactions ---------------------------------------------------------
 

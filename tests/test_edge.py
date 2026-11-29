@@ -480,6 +480,113 @@ class TestV11Fixes(ArgentTestCase):
         self.assertEqual(tx["date"], "2026-06-05")
 
 
+class TestV12Fixes(ArgentTestCase):
+    """Regressions for the second external review (V0.12)."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo = Repository(self.conn)
+        self.acct = self.repo.add_account("A", "checking", 0)
+        self.other = self.repo.add_account("B", "savings", 0)
+
+    def test_delete_account_is_a_production_function(self):
+        # the UI used to inline this SQL; now both call repo.delete_account
+        self.repo.add_transfer(self.acct, self.other, "2026-01-02", 7000)
+        Loans(self.conn).add_loan("Car", 100000, 0.10, 60, "2026-01-01",
+                                  self.acct)
+        Bills(self.conn).add_bill("Rent", "bill", "L", 5000, 1, self.acct, None)
+        self.repo.delete_account(self.acct)
+        self.assertEqual([a["name"] for a in self.repo.accounts()], ["B"])
+        leg = self.conn.execute(
+            "SELECT * FROM transactions WHERE account_id = ?", (self.other,)
+        ).fetchone()
+        # the deposit leg (in B) survives, unlinked
+        self.assertEqual(leg["amount_cents"], 7000)
+        self.assertIsNone(leg["transfer_pair_id"])
+        self.assertIsNone(self.conn.execute(
+            "SELECT account_id FROM loans").fetchone()["account_id"])
+        self.assertIsNone(self.conn.execute(
+            "SELECT account_id FROM bills").fetchone()["account_id"])
+
+    def test_add_account_invalid_type_message(self):
+        with self.assertRaises(ValueError) as cm:
+            self.repo.add_account("C", "current")
+        self.assertIn("type", str(cm.exception))
+
+    def test_update_transaction(self):
+        food = self.cat_id("Groceries")
+        tx = self.repo.add_transaction(self.acct, "2026-01-05", "Spar",
+                                       -2500, food, "old")
+        self.repo.update_transaction(tx, "2026-01-06", "Checkers", -3000,
+                                    self.cat_id("Dining Out"), "new memo")
+        row = self.conn.execute(
+            "SELECT * FROM transactions WHERE id = ?", (tx,)).fetchone()
+        self.assertEqual(row["date"], "2026-01-06")
+        self.assertEqual(row["payee_text"], "Checkers")
+        self.assertEqual(row["amount_cents"], -3000)
+        self.assertEqual(row["category_id"], self.cat_id("Dining Out"))
+        self.assertEqual(row["memo"], "new memo")
+        self.assertEqual(self.repo.account_balance(self.acct), -3000)
+
+    def test_update_transaction_validation(self):
+        tx = self.repo.add_transaction(self.acct, "2026-01-05", "S", -2500, None)
+        with self.assertRaises(ValueError):  # bad date
+            self.repo.update_transaction(tx, "20260115", "S", -2500, None)
+        with self.assertRaises(ValueError):  # transfer
+            out_id, _ = self.repo.add_transfer(self.acct, self.other,
+                                                "2026-01-02", 5000)
+            self.repo.update_transaction(out_id, "2026-01-02", "S", -5000, None)
+        with self.assertRaises(ValueError):  # nonexistent
+            self.repo.update_transaction(99999, "2026-01-02", "S", -5000, None)
+
+    def test_import_duplicates_user_controllable(self):
+        row = {"date": "2026-01-05", "payee": "Coffee", "amount_cents": -2800,
+               "memo": "", "category": "", "status": "c"}
+        r = self.repo.import_transactions(self.acct, [row])
+        self.assertEqual(r, {"imported": 1, "skipped": 0})
+        r = self.repo.import_transactions(self.acct, [row], skip_duplicates=True)
+        self.assertEqual(r, {"imported": 0, "skipped": 1})
+        r = self.repo.import_transactions(self.acct, [row], skip_duplicates=False)
+        self.assertEqual(r, {"imported": 1, "skipped": 0})
+
+    def test_prices_csv_with_header_row(self):
+        inv = Investments(self.conn)
+        r = inv.import_prices_csv(
+            "symbol,date,price\nACME,2026-01-05,55.00\nACME,2026-02-01,56.00\n")
+        self.assertEqual(r["updated"], 2)
+
+    def test_prices_csv_bad_row_is_valueerror(self):
+        # regression: a bad row raised the UI-uncaught ImportError_
+        inv = Investments(self.conn)
+        with self.assertRaises(ValueError):
+            inv.import_prices_csv("ACME,55.00\nBAD ROW,nope\n")
+
+    def test_delete_security_if_unused(self):
+        inv = Investments(self.conn)
+        sec = inv.add_security("ORPHAN")
+        self.assertTrue(inv.delete_security_if_unused(sec))
+        self.assertEqual(inv.securities(), [])
+        sec2 = inv.add_security("KEPT")
+        inv.record_price(sec2, "2026-01-01", 1000)
+        self.assertFalse(inv.delete_security_if_unused(sec2))
+        self.assertEqual(len(inv.securities()), 1)
+
+    def test_net_worth_series_uses_real_month_ends(self):
+        from moneyclone.core.reports import Reports
+        self.repo.add_transaction(self.acct, "2026-02-28", "Edge", -1000, None)
+        series = Reports(self.conn).net_worth_series(2, end_date="2026-02-28")
+        # the Feb 28 transaction must count in February (real last day, not -31)
+        self.assertEqual(series[-1]["net_worth"], -1000)
+
+    def test_run_tests_rejects_unknown_flags(self):
+        import subprocess, sys
+        r = subprocess.run(
+            [sys.executable, "run_tests.py", "--bogus"],
+            cwd="/home/user/money-clone", capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("Unknown", r.stdout)
+
+
 class TestEdgeDB(ArgentTestCase):
     def test_connect_twice_idempotent(self):
         import os

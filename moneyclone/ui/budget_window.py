@@ -4,7 +4,7 @@ Money-style. Budget cells are editable directly in the grid.
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QAbstractTableModel, QModelIndex
+from PySide6.QtCore import Qt, QAbstractTableModel, QModelIndex, Signal
 from PySide6.QtGui import QFont, QColor
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QComboBox, QPushButton,
@@ -22,6 +22,9 @@ MONTHS = ["January", "February", "March", "April", "May", "June",
 
 
 class BudgetTableModel(QAbstractTableModel):
+    # emitted after a successful in-place edit so the window can refresh totals
+    edited = Signal()
+
     def __init__(self, budgets: Budgets, month: str, parent=None):
         super().__init__(parent)
         self.budgets = budgets
@@ -89,7 +92,7 @@ class BudgetTableModel(QAbstractTableModel):
         row = self._rows[index.row()]
         value = str(value).strip().replace(",", "")
         if not value:
-            self.budgets.set_budget(row["category_id"], self.month, 0)
+            cents = 0
         else:
             try:
                 cents = _money_to_cents(value)
@@ -97,8 +100,17 @@ class BudgetTableModel(QAbstractTableModel):
                 return False
             if cents < 0:
                 return False
-            self.budgets.set_budget(row["category_id"], self.month, cents)
-        self.reload()
+        self.budgets.set_budget(row["category_id"], self.month, cents)
+        # update the row in place and notify — a full reload() here runs
+        # mid-commit and can crash or reset the editor in other rows
+        row["budgeted"] = cents
+        if row["income"]:
+            row["variance"] = row["actual"] - cents
+        else:
+            row["variance"] = cents + row["actual"]
+        self.dataChanged.emit(index.sibling(index.row(), 1),
+                              index.sibling(index.row(), 4))
+        self.edited.emit()
         return True
 
 
@@ -155,7 +167,11 @@ class BudgetWindow(QDialog):
 
     def reload(self):
         self.model = BudgetTableModel(self.budgets, self._month())
+        self.model.edited.connect(self._refresh_totals)
         self.table.setModel(self.model)
+        self._refresh_totals()
+
+    def _refresh_totals(self):
         t = self.budgets.totals(self._month())
         e, i = t["expenses"], t["income"]
         self.total_label.setText(

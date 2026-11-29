@@ -192,6 +192,12 @@ class PortfolioWindow(QDialog):
         chart.addAxis(axis_x, Qt.AlignBottom)
         series.attachAxis(axis_x)
         axis_y = QValueAxis()
+        vals = [h["price_cents"] / 100.0 for h in hist]
+        lo, hi = min(vals), max(vals)
+        if lo == hi:
+            lo, hi = lo - 1, hi + 1
+        axis_y.setRange(lo * 0.95 if lo > 0 else lo * 1.05,
+                        hi * 1.05 if hi > 0 else hi * 0.95)
         chart.addAxis(axis_y, Qt.AlignLeft)
         series.attachAxis(axis_y)
         chart.setTitle(f"{sym} price history")
@@ -217,6 +223,22 @@ class PortfolioWindow(QDialog):
         dlg = TradeDialog(self.inv, kind, self)
         while dlg.exec():
             vals = dlg.values()
+            # validate the numbers BEFORE creating any security, so a failed
+            # trade cannot leave an orphan security behind
+            try:
+                if kind == "dividend":
+                    amount = _money_to_cents(vals["amount"])
+                    if amount <= 0:
+                        raise ValueError
+                else:
+                    units = float(vals["units"])
+                    price = _money_to_cents(vals["price"])
+                    fee = _money_to_cents(vals["fee"] or "0")
+                    if units <= 0 or price <= 0:
+                        raise ValueError
+            except (ValueError, ParseError):
+                QMessageBox.warning(dlg, "Portfolio", "Enter valid numbers.")
+                continue
             sec_id = vals["security_id"]
             if vals["new_symbol"]:
                 sec_id = self.inv.add_security(vals["new_symbol"], "")
@@ -225,20 +247,14 @@ class PortfolioWindow(QDialog):
                 continue
             try:
                 if kind == "dividend":
-                    amount = _money_to_cents(vals["amount"])
                     self.inv.dividend(account["id"], sec_id, _today(), amount)
+                elif kind == "buy":
+                    self.inv.buy(account["id"], sec_id, _today(), units, price, fee)
                 else:
-                    units = float(vals["units"])
-                    price = _money_to_cents(vals["price"])
-                    fee = _money_to_cents(vals["fee"] or "0")
-                    if units <= 0 or price <= 0:
-                        raise ValueError
-                    if kind == "buy":
-                        self.inv.buy(account["id"], sec_id, _today(), units, price, fee)
-                    else:
-                        self.inv.sell(account["id"], sec_id, _today(), units, price, fee)
-            except (ValueError, ParseError):
-                QMessageBox.warning(dlg, "Portfolio", "Enter valid numbers.")
+                    self.inv.sell(account["id"], sec_id, _today(), units, price, fee)
+            except ValueError as e:
+                QMessageBox.warning(dlg, "Portfolio", str(e))
+                self.inv.delete_security_if_unused(sec_id)
                 continue
             # also record the traded price
             if kind != "dividend":
@@ -281,8 +297,12 @@ class PortfolioWindow(QDialog):
             )
             if not path:
                 return
-            with open(path, encoding="utf-8-sig", errors="replace") as f:
-                text = f.read()
+            try:
+                with open(path, encoding="utf-8-sig", errors="replace") as f:
+                    text = f.read()
+            except OSError as e:
+                QMessageBox.warning(self, "Prices", f"Cannot read file: {e}")
+                return
             try:
                 result = self.inv.import_prices_csv(text)
             except ValueError as e:

@@ -58,6 +58,11 @@ def run_ui() -> int:
 
 def main() -> int:
     args = set(sys.argv[1:])
+    unknown = args - {"--core", "--ui"}
+    if unknown:
+        print(f"Unknown option(s): {' '.join(sorted(unknown))}")
+        print("Usage: python3 run_tests.py [--core | --ui]")
+        return 2
     if "--core" in args and "--ui" in args:
         print("Nothing to run: --core and --ui together disable both phases.")
         return 2

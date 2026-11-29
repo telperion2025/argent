@@ -73,6 +73,7 @@ class Reports:
     def net_worth_series(self, months: int, end_date: Optional[str] = None) -> list[dict]:
         """Net worth at the end of each of the last N months (oldest first).
         end_date is 'YYYY-MM-DD'; defaults to today."""
+        import calendar
         import datetime
         if end_date is None:
             end_date = datetime.date.today().isoformat()
@@ -89,7 +90,9 @@ class Reports:
                 y -= 1
         for y, mth in reversed(points):
             month = f"{y}-{mth:02d}"
-            as_of = f"{month}-31"
+            # the real last day of this month (string-compare-safe and honest)
+            last_day = calendar.monthrange(y, mth)[1]
+            as_of = f"{month}-{last_day:02d}"
             total = 0
             # securities value as of this month end (latest price on/before it)
             sec = self.conn.execute(

@@ -98,6 +98,19 @@ Run the full harness (core unit tests + compile check of every source file):
 
 - `--core` runs only the stdlib unit tests under `tests/` (no Qt needed).
 - `--ui` byte-compiles all sources, catching syntax errors even without PySide6 installed.
+- V0.12 second-review fixes: chart Y axes get explicit data-derived ranges
+  (previously the default 0-10 could clip values); budget edits update the
+  model in place instead of a mid-commit reload; failed trades no longer
+  leave orphan securities (validated first, cleaned up on failure); prices
+  CSV read is inside the error handler and a standard header row is skipped;
+  bad price rows now raise ValueError (previously an uncaught ImportError_);
+  Pay Selected continues past failures; import has a Skip-duplicates toggle
+  and uses csv.reader for the header preview; register rows can be edited
+  (right-click > Edit Transaction…); account deletion is now a tested
+  repository method used by both UI and tests; category add/rename handle
+  duplicate names gracefully; invalid account types get their own message;
+  net-worth series uses real month-end dates; run_tests.py rejects unknown
+  flags; pyproject.toml added (pip-installable, `argent` entry point).
 - V0.11 external-review fixes: strict ISO date validation at the persistence
   boundary (date.fromisoformat surprises like 20260115 and 2026-W03-1 are
   rejected; transfers, trades, loan payments and price records now validate

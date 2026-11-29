@@ -147,17 +147,23 @@ class BillsWindow(QDialog):
         if not sel:
             QMessageBox.information(self, "Bills", "Select a bill to pay.")
             return
+        posted, errors = 0, []
         for b in sel:
             try:
                 # post at the displayed due date, not today's date
                 due = datetime.date.fromisoformat(b["due"])
                 self.bills.post(b["id"], when=due)
+                posted += 1
             except ValueError as e:
-                QMessageBox.warning(self, "Bills", f"{b['name']}: {e}")
-                return
-        QMessageBox.information(
-            self, "Bills", f"Posted {len(sel)} item(s) to their accounts."
-        )
+                errors.append(f"{b['name']}: {e}")
+        # continue past failures instead of stopping after the first one
+        if errors:
+            QMessageBox.warning(self, "Bills",
+                                "\n".join(errors))
+        if posted:
+            QMessageBox.information(
+                self, "Bills", f"Posted {posted} item(s) to their accounts."
+            )
         self.reload()
 
     def skip_selected(self):

@@ -291,14 +291,76 @@ class MainWindow(QMainWindow):
             return
         menu = QMenu(self)
         act_delete = menu.addAction("Delete Transaction…")
-        if menu.exec(self.table.viewport().mapToGlobal(pos)) != act_delete:
+        act_edit = menu.addAction("Edit Transaction…")
+        chosen = menu.exec(self.table.viewport().mapToGlobal(pos))
+        if chosen == act_delete:
+            if QMessageBox.question(
+                self, "Argent", "Delete this transaction?",
+                QMessageBox.Yes | QMessageBox.No,
+            ) == QMessageBox.Yes:
+                self.repo.delete_transaction(tx_id)
+                self._on_account_selected()
+                self._reload_accounts()
+        elif chosen == act_edit:
+            self._edit_transaction(tx_id)
+
+    def _edit_transaction(self, tx_id: int):
+        """Edit a plain transaction (transfers and trades excluded)."""
+        row = self.conn.execute(
+            "SELECT * FROM transactions WHERE id = ?", (tx_id,)).fetchone()
+        if row is None:
             return
-        if QMessageBox.question(
-            self, "Argent", "Delete this transaction?", QMessageBox.Yes | QMessageBox.No
-        ) == QMessageBox.Yes:
-            self.repo.delete_transaction(tx_id)
+        if row["transfer_account_id"] is not None or row["security_id"] is not None:
+            QMessageBox.information(
+                self, "Argent",
+                "Transfers and investment trades cannot be edited here.")
+            return
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Edit Transaction")
+        form = QFormLayout(dlg)
+        date_edit = QDateEdit()
+        date_edit.setDisplayFormat("yyyy-MM-dd")
+        date_edit.setDate(QDate.fromString(row["date"], "yyyy-MM-dd"))
+        payee_edit = QLineEdit(row["payee_text"])
+        amount_edit = QLineEdit(f"{row['amount_cents'] / 100:.2f}")
+        category_combo = QComboBox()
+        category_combo.addItem("Uncategorized", None)
+        for cat in self.repo.categories():
+            label = (cat["parent_name"] + " : " + cat["name"]) if cat["parent_name"] else cat["name"]
+            category_combo.addItem(label, cat["id"])
+        idx = category_combo.findData(row["category_id"])
+        category_combo.setCurrentIndex(max(idx, 0))
+        memo_edit = QLineEdit(row["memo"] or "")
+        form.addRow("Date:", date_edit)
+        form.addRow("Payee:", payee_edit)
+        form.addRow("Amount:", amount_edit)
+        form.addRow("Category:", category_combo)
+        form.addRow("Memo:", memo_edit)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(dlg.accept)
+        buttons.rejected.connect(dlg.reject)
+        form.addRow(buttons)
+        while dlg.exec():
+            try:
+                cents = _money_to_cents(amount_edit.text().strip())
+            except ParseError:
+                QMessageBox.warning(dlg, "Argent", "Amount must be a number.")
+                continue
+            try:
+                self.repo.update_transaction(
+                    tx_id,
+                    date_edit.date().toString("yyyy-MM-dd"),
+                    payee_edit.text(),
+                    cents,
+                    category_combo.currentData(),
+                    memo_edit.text(),
+                )
+            except ValueError as e:
+                QMessageBox.warning(dlg, "Argent", str(e))
+                continue
             self._on_account_selected()
             self._reload_accounts()
+            return
 
     def save_backup(self):
         """Snapshot the open database to a chosen file (safe while open)."""
@@ -426,33 +488,8 @@ class MainWindow(QMainWindow):
         )
         if ok == QMessageBox.Yes:
             try:
-                # clear references that would block deletion (loans, transfers)
-                self.conn.execute(
-                    "UPDATE loans SET account_id = NULL WHERE account_id = ?",
-                    (acct_id,),
-                )
-                self.conn.execute(
-                    "UPDATE transactions SET transfer_account_id = NULL "
-                    "WHERE transfer_account_id = ?",
-                    (acct_id,),
-                )
-                # surviving transfer legs in OTHER accounts point at legs
-                # that are about to be cascade-deleted: clear the cross-link
-                self.conn.execute(
-                    "UPDATE transactions SET transfer_pair_id = NULL "
-                    "WHERE transfer_pair_id IN "
-                    "  (SELECT id FROM transactions WHERE account_id = ?)",
-                    (acct_id,),
-                )
-                # bills attached to this account would block the delete too
-                self.conn.execute(
-                    "UPDATE bills SET account_id = NULL WHERE account_id = ?",
-                    (acct_id,),
-                )
-                self.conn.execute("DELETE FROM accounts WHERE id = ?", (acct_id,))
-                self.conn.commit()
+                self.repo.delete_account(acct_id)
             except Exception as e:
-                self.conn.rollback()
                 QMessageBox.warning(self, "Argent", f"Could not delete account: {e}")
                 return
             self.current_account_id = None
