@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "argent-money"
-version = "0.15.1"
+version = "0.15.2"
 description = "Argent — a personal finance manager modelled on Microsoft Money Plus Sunset (macOS, Python/PySide6)"
 readme = "README.md"
 requires-python = ">=3.10"

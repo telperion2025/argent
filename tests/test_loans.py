@@ -76,6 +76,32 @@ class TestSchedule(ArgentTestCase):
         self.assertEqual(tx["amount_cents"], -pmt)
         self.assertIn("Loan payment #1", tx["memo"])
 
+    def test_overpayment_capped_at_payoff(self):
+        # regression: an overpayment used to debit the linked account for the
+        # full entered amount while the loan only absorbed interest+balance,
+        # silently swallowing the excess.
+        import sqlite3
+        self.conn.execute("INSERT INTO accounts (name, type) VALUES ('C', 'checking')")
+        acct = self.conn.execute("SELECT id FROM accounts").fetchone()["id"]
+        loan = self.loans.add_loan("Car", 500000, 0.0, 10, "2026-01-01", acct)
+        self.loans.record_payment(loan, "2026-01-01", 400000)
+        # balance is now 100000; user "pays" 99999999
+        self.loans.record_payment(loan, "2026-02-01", 99999999)
+        pay = self.conn.execute(
+            "SELECT payment_cents, principal_cents FROM loan_payments "
+            "WHERE loan_id = ? ORDER BY number DESC LIMIT 1", (loan,)).fetchone()
+        self.assertEqual(pay["payment_cents"], 100000)   # capped at payoff
+        self.assertEqual(pay["principal_cents"], 100000)
+        self.assertEqual(self.loans.balance(loan), 0)
+        # the linked account only lost what the loan actually absorbed
+        tx = self.conn.execute(
+            "SELECT SUM(amount_cents) AS s FROM transactions "
+            "WHERE account_id = ?", (acct,)).fetchone()
+        self.assertEqual(tx["s"], -500000)
+        # paying a closed loan still errors
+        with self.assertRaises(ValueError):
+            self.loans.record_payment(loan, "2026-03-01", 1)
+
     def test_add_months_short_months(self):
         from moneyclone.core.loans import _add_months
         self.assertEqual(_add_months(datetime.date(2026, 1, 31), 1),

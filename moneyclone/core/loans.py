@@ -154,10 +154,14 @@ class Loans:
             raise ValueError("loan already paid off")
         r = loan["annual_rate"] / 12.0
         interest = int(balance * r)
-        principal = amount_cents + extra_principal_cents - interest
+        # cap the payment at the exact payoff amount (interest + balance):
+        # otherwise an overpayment would debit the linked account for more
+        # than the loan can absorb, and the excess would vanish.
+        payoff = interest + balance
+        total = min(amount_cents + extra_principal_cents, payoff)
+        principal = total - interest
         if principal <= 0:
             raise ValueError("payment does not cover this month's interest")
-        principal = min(principal, balance)
         nxt = self.conn.execute(
             "SELECT COALESCE(MAX(number), 0) + 1 AS n FROM loan_payments "
             "WHERE loan_id = ?",
@@ -168,7 +172,7 @@ class Loans:
                (loan_id, date, payment_cents, interest_cents,
                 principal_cents, number)
                VALUES (?, ?, ?, ?, ?, ?)""",
-            (loan_id, date_iso, amount_cents + extra_principal_cents,
+            (loan_id, date_iso, total,
              interest, principal, nxt),
         )
         # post to the linked account as a withdrawal
@@ -178,7 +182,7 @@ class Loans:
                    (account_id, date, payee_text, memo, status, amount_cents)
                    VALUES (?, ?, ?, ?, 'c', ?)""",
                 (loan["account_id"], date_iso, loan["name"],
-                 f"Loan payment #{nxt}", -(amount_cents + extra_principal_cents)),
+                 f"Loan payment #{nxt}", -total),
             )
         self.conn.commit()
         return nxt

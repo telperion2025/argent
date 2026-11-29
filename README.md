@@ -1,4 +1,4 @@
-# Argent — V0.15.1
+# Argent — V0.15.2
 
 A Python clone of Microsoft Money Plus Sunset for macOS. (Formerly "Money Clone".)
 
@@ -111,6 +111,10 @@ Run the full harness (core unit tests + compile check of every source file):
 
 - `--core` runs only the stdlib unit tests under `tests/` (no Qt needed).
 - `--ui` byte-compiles all sources, catching syntax errors even without PySide6 installed.
+- V0.15.2: a loan payment larger than the exact payoff amount is now capped at
+  interest + outstanding balance (matching Money's behaviour). Previously the
+  full entered amount was debited from the linked account while the loan only
+  absorbed the payoff, silently swallowing the excess. Regression test added.
 - V0.15.1: a QIF `L[Account]` marker naming an account that does not exist (or
   the imported account itself) now aborts the import with a clear error instead
   of silently becoming a plain transaction; the import dialog shows the error
