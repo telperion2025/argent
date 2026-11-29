@@ -86,6 +86,19 @@ moneyclone/
   ui/reconcile_dialog.py account reconciliation
 ```
 
+## Screenshots
+
+Generated from a seeded demo database with PySide6 running offscreen
+(`QT_QPA_PLATFORM=offscreen`); the database itself is not committed.
+
+| | |
+|---|---|
+| [![Main window](screenshots/01-main-window.png)](screenshots/01-main-window.png) | [![Budget](screenshots/02-budget.png)](screenshots/02-budget.png) |
+| [![Spending by category](screenshots/03-spending-by-category.png)](screenshots/03-spending-by-category.png) | [![Cash flow](screenshots/04-cash-flow.png)](screenshots/04-cash-flow.png) |
+| [![Net worth](screenshots/05-net-worth.png)](screenshots/05-net-worth.png) | [![Portfolio](screenshots/06-portfolio.png)](screenshots/06-portfolio.png) |
+| [![Bills](screenshots/07-bills.png)](screenshots/07-bills.png) | [![Loans](screenshots/08-loans.png)](screenshots/08-loans.png) |
+| [![Reconcile](screenshots/09-reconcile.png)](screenshots/09-reconcile.png) | [![Categories](screenshots/10-categories.png)](screenshots/10-categories.png) |
+
 ## Roadmap import: QIF, OFX, CSV with column mapping
 - V0.5 investing: portfolio, holdings, price history
 - V0.6 loans: amortization, payment posting
