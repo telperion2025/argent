@@ -21,10 +21,16 @@ class Repository:
         return self.conn.execute(sql).fetchall()
 
     def add_account(self, name: str, type_: str, start_balance_cents: int = 0) -> int:
-        cur = self.conn.execute(
-            "INSERT INTO accounts (name, type, start_balance_cents) VALUES (?, ?, ?)",
-            (name.strip(), type_, start_balance_cents),
-        )
+        name = name.strip()
+        if not name:
+            raise ValueError("account name required")
+        try:
+            cur = self.conn.execute(
+                "INSERT INTO accounts (name, type, start_balance_cents) VALUES (?, ?, ?)",
+                (name, type_, start_balance_cents),
+            )
+        except sqlite3.IntegrityError as e:
+            raise ValueError(f"account name already in use: {name}") from e
         self.conn.commit()
         return cur.lastrowid
 
@@ -99,6 +105,14 @@ class Repository:
     ) -> int:
         if not isinstance(amount_cents, int):
             raise ValueError("amount_cents must be an integer")
+        # a malformed date would silently poison every report (all queries
+        # rely on ISO string comparison)
+        try:
+            date.fromisoformat(date_iso)
+        except ValueError:
+            raise ValueError(f"invalid date: {date_iso!r} (expected YYYY-MM-DD)")
+        if status not in ("n", "c", "r"):
+            raise ValueError(f"invalid status: {status!r}")
         # Auto-categorize from the payee's last used category
         if category_id is None and payee_text.strip():
             category_id = self.payee_last_category(payee_text)

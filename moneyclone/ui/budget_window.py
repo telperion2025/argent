@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..core.budgets import Budgets
+from ..core.importers import _money_to_cents, ImportError_ as ParseError
 from .register_model import cents_to_str
 
 COLUMNS = ["Category", "Budgeted", "Actual", "Variance", "Status"]
@@ -91,8 +92,8 @@ class BudgetTableModel(QAbstractTableModel):
             self.budgets.set_budget(row["category_id"], self.month, 0)
         else:
             try:
-                cents = int(round(float(value) * 100))
-            except ValueError:
+                cents = _money_to_cents(value)
+            except ParseError:
                 return False
             if cents < 0:
                 return False

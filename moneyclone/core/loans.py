@@ -40,6 +40,18 @@ class Loans:
     def add_loan(self, name: str, principal_cents: int, annual_rate: float,
                  term_months: int, start_date: str,
                  account_id: Optional[int] = None) -> int:
+        if not name.strip():
+            raise ValueError("loan name required")
+        if principal_cents <= 0:
+            raise ValueError("principal must be positive")
+        if annual_rate < 0:
+            raise ValueError("annual rate cannot be negative")
+        if term_months <= 0:
+            raise ValueError("term must be positive")
+        try:
+            date.fromisoformat(start_date)
+        except ValueError:
+            raise ValueError(f"invalid start date: {start_date!r}")
         cur = self.conn.execute(
             """INSERT INTO loans (name, principal_cents, annual_rate,
                term_months, start_date, account_id)

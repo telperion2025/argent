@@ -10,6 +10,7 @@ from __future__ import annotations
 import csv
 import io
 import re
+from datetime import date as _date
 from typing import Optional
 
 
@@ -53,6 +54,10 @@ def _parse_date(raw: str, prefer: Optional[str] = None) -> str:
     m = re.match(r"^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$", raw)
     if m:
         y, mo, d = m.groups()
+        try:
+            _date(int(y), int(mo), int(d))
+        except ValueError:
+            raise ImportError_(f"Invalid date: {raw!r}")
         return f"{int(y):04d}-{int(mo):02d}-{int(d):02d}"
     m = re.match(r"^(\d{1,2})[-/.'](\d{1,2})[-/.'](\d{2,4})$", raw)
     if m:
@@ -74,6 +79,10 @@ def _parse_date(raw: str, prefer: Optional[str] = None) -> str:
         mo, d = int(mo), int(d)
         if not (1 <= mo <= 12 and 1 <= d <= 31):
             raise ImportError_(f"Invalid date: {raw!r}")
+        try:
+            _date(y, mo, d)  # calendar-correct (rejects Feb 30 etc.)
+        except ValueError:
+            raise ImportError_(f"Invalid date: {raw!r}")
         return f"{y:04d}-{mo:02d}-{d:02d}"
     raise ImportError_(f"Cannot parse date: {raw!r}")
 
@@ -92,7 +101,7 @@ def parse_qif(text: str, date_pref: Optional[str] = None) -> list[dict]:
         if line.startswith("^"):
             if in_account_section:
                 continue
-            if current.get("amount_cents") is not None:
+            if current.get("amount_cents") is not None and current.get("date"):
                 rows.append(current)
             current = {}
             continue
@@ -132,7 +141,7 @@ def parse_qif(text: str, date_pref: Optional[str] = None) -> list[dict]:
                 current["status"] = "c"
             elif v.startswith("R"):
                 current["status"] = "r"
-    if current.get("amount_cents") is not None:
+    if current.get("amount_cents") is not None and current.get("date"):
         rows.append(current)
     for r in rows:
         r.setdefault("payee", "")

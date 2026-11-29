@@ -16,6 +16,8 @@ class Bills:
                  category_id: Optional[int]) -> int:
         if kind not in ("bill", "deposit"):
             raise ValueError("kind must be 'bill' or 'deposit'")
+        if not name.strip():
+            raise ValueError("bill name required")
         if not (1 <= day_of_month <= 31):
             raise ValueError("day_of_month must be 1-31")
         if amount_cents <= 0:

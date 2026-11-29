@@ -98,6 +98,13 @@ Run the full harness (core unit tests + compile check of every source file):
 
 - `--core` runs only the stdlib unit tests under `tests/` (no Qt needed).
 - `--ui` byte-compiles all sources, catching syntax errors even without PySide6 installed.
+- V0.10 edge-testing pass: 46 edge tests added (tests/test_edge.py) covering
+  adversarial amounts, invalid dates, missing QIF fields, overselling shares,
+  overpayment, zero/one-payment loans, bill edge cases, empty portfolios,
+  inverted date ranges, duplicate account names, self-copy budgets.
+  Two more bugs found: invalid ISO dates (2026-13-01) passed the date parser;
+  copy-budget onto the same month wiped the budgets. Manual amount entry in
+  every UI field now uses the SA-aware money parser (12,50 = R12.50).
 - V0.9 fixes: delete-transaction (right-click in register) now unlinks the surviving transfer leg; reconcile dialog reads amounts from data not display text (zero-amount rows crashed); negative amount styles "-R 25.00", "(1,234.56)", "1,234.56-" parse; cancelling the loan extra-principal prompt aborts the payment; FK enforcement covered by a test.
 - V0.8 adds a permanent regression suite covering all bugs found in earlier
   review passes (register layout, account deletion FKs, net worth with

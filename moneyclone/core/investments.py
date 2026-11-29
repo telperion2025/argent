@@ -15,6 +15,8 @@ class Investments:
 
     def add_security(self, symbol: str, name: str = "") -> int:
         symbol = symbol.strip().upper()
+        if not symbol:
+            raise ValueError("security symbol required")
         row = self.conn.execute(
             "SELECT id FROM securities WHERE symbol = ?", (symbol,)
         ).fetchone()

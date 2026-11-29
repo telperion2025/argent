@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 
 from ..core.bills import Bills
 from ..core.repository import Repository
+from ..core.importers import _money_to_cents, ImportError_ as ParseError
 from .register_model import cents_to_str
 
 COLS = ["Due", "In", "Name", "Payee", "Account", "Amount"]
@@ -121,9 +122,9 @@ class BillsWindow(QDialog):
         if not ok:
             return
         try:
-            amount = int(round(float(amount_txt.replace(",", "")) * 100))
+            amount = _money_to_cents(amount_txt)
             day = int(day_txt)
-        except ValueError:
+        except (ValueError, ParseError):
             QMessageBox.warning(self, "Bills", "Amount and day must be numbers.")
             return
         acct_id = next(a["id"] for a in accounts if a["name"] == account)

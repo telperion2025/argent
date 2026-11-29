@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 
 from ..core.loans import Loans, monthly_payment
 from ..core.repository import Repository
+from ..core.importers import _money_to_cents, ImportError_ as ParseError
 from .register_model import cents_to_str
 
 SCHEDULE_COLS = ["#", "Date", "Payment", "Interest", "Principal", "Remaining Balance"]
@@ -146,13 +147,13 @@ class LoansWindow(QDialog):
         while dlg.exec():
             v = dlg.values()
             try:
-                principal = int(round(float(v["principal"].replace(",", "")) * 100))
+                principal = _money_to_cents(v["principal"])
                 rate = float(v["rate"]) / 100.0
                 term = int(v["term"])
                 if not v["name"] or principal <= 0 or term <= 0 or rate < 0:
                     raise ValueError
                 datetime.date.fromisoformat(v["start"])
-            except ValueError:
+            except (ValueError, ParseError):
                 QMessageBox.warning(dlg, "Loans", "Enter valid loan details.")
                 continue
             self.loans.add_loan(v["name"], principal, rate, term, v["start"],
@@ -191,8 +192,8 @@ class LoansWindow(QDialog):
         if not ok or not amount_txt.strip():
             return
         try:
-            amount = int(round(float(amount_txt.replace(",", "")) * 100))
-        except ValueError:
+            amount = _money_to_cents(amount_txt)
+        except ParseError:
             QMessageBox.warning(self, "Loans", "Amount must be a number.")
             return
         extra_txt, ok = QInputDialog.getText(
@@ -204,8 +205,8 @@ class LoansWindow(QDialog):
             return  # cancelling the extra prompt aborts the whole payment
         if extra_txt.strip():
             try:
-                extra = int(round(float(extra_txt.replace(",", "")) * 100))
-            except ValueError:
+                extra = _money_to_cents(extra_txt)
+            except ParseError:
                 QMessageBox.warning(self, "Loans", "Extra must be a number.")
                 return
         try:

@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QFormLayout, QLineEdit
 
 from ..core.investments import Investments
 from ..core.repository import Repository
+from ..core.importers import _money_to_cents, ImportError_ as ParseError
 from .register_model import cents_to_str
 
 COLUMNS = ["Symbol", "Name", "Units", "Last Price", "Market Value",
@@ -223,19 +224,19 @@ class PortfolioWindow(QDialog):
                 continue
             try:
                 if kind == "dividend":
-                    amount = int(round(float(vals["amount"]) * 100))
+                    amount = _money_to_cents(vals["amount"])
                     self.inv.dividend(account["id"], sec_id, _today(), amount)
                 else:
                     units = float(vals["units"])
-                    price = int(round(float(vals["price"]) * 100))
-                    fee = int(round(float(vals["fee"] or "0") * 100))
+                    price = _money_to_cents(vals["price"])
+                    fee = _money_to_cents(vals["fee"] or "0")
                     if units <= 0 or price <= 0:
                         raise ValueError
                     if kind == "buy":
                         self.inv.buy(account["id"], sec_id, _today(), units, price, fee)
                     else:
                         self.inv.sell(account["id"], sec_id, _today(), units, price, fee)
-            except ValueError:
+            except (ValueError, ParseError):
                 QMessageBox.warning(dlg, "Portfolio", "Enter valid numbers.")
                 continue
             # also record the traded price
@@ -268,8 +269,8 @@ class PortfolioWindow(QDialog):
             if not ok or not price_txt.strip():
                 return
             try:
-                price = int(round(float(price_txt.replace(",", "")) * 100))
-            except ValueError:
+                price = _money_to_cents(price_txt)
+            except ParseError:
                 QMessageBox.warning(self, "Prices", "Price must be a number.")
                 return
             self.inv.record_price(sec["id"], _today(), price)

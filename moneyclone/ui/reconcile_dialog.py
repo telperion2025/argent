@@ -11,7 +11,19 @@ from PySide6.QtWidgets import (
 )
 
 from ..core.repository import Repository
+from ..core.importers import _money_to_cents, ImportError_ as ParseError
 from .register_model import cents_to_str
+
+
+def _parse_amount(txt: str):
+    """Statement balance entry -> cents, or None if blank/unreadable."""
+    txt = txt.strip()
+    if not txt:
+        return None
+    try:
+        return _money_to_cents(txt)
+    except ParseError:
+        return None
 
 
 class ReconcileDialog(QDialog):
@@ -118,11 +130,7 @@ class ReconcileDialog(QDialog):
         return self._amounts[r]
 
     def refresh_summary(self):
-        txt = self.statement_edit.text().strip().replace(",", "")
-        try:
-            statement = int(round(float(txt) * 100)) if txt else None
-        except ValueError:
-            statement = None
+        statement = _parse_amount(self.statement_edit.text())
         checked = self._checked_sum()
         cleared = self.start_cents + checked
         if statement is None:
@@ -145,11 +153,7 @@ class ReconcileDialog(QDialog):
             )
 
     def finish(self):
-        txt = self.statement_edit.text().strip().replace(",", "")
-        try:
-            statement = int(round(float(txt) * 100)) if txt else None
-        except ValueError:
-            statement = None
+        statement = _parse_amount(self.statement_edit.text())
         cleared = self.start_cents + self._checked_sum()
         if statement is not None and statement != cleared:
             ok = QMessageBox.question(

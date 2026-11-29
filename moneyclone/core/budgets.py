@@ -2,8 +2,16 @@
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from typing import Optional
+
+_MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+
+
+def _check_month(month: str) -> None:
+    if not _MONTH_RE.match(month):
+        raise ValueError(f"invalid month: {month!r} (expected YYYY-MM)")
 
 
 class Budgets:
@@ -16,6 +24,7 @@ class Budgets:
 
     def set_budget(self, category_id: int, month: str, amount_cents: int) -> None:
         """month is 'YYYY-MM'. amount_cents <= 0 removes the budget."""
+        _check_month(month)
         if amount_cents <= 0:
             self.conn.execute(
                 "DELETE FROM budgets WHERE category_id = ? AND month = ?",
@@ -33,6 +42,13 @@ class Budgets:
 
     def copy_budget(self, from_month: str, to_month: str) -> int:
         """Copy all budget lines from one month to another. Returns copied count."""
+        _check_month(from_month)
+        _check_month(to_month)
+        if from_month == to_month:
+            # copying a month onto itself must not wipe it
+            return self.conn.execute(
+                "SELECT COUNT(*) AS n FROM budgets WHERE month = ?",
+                (to_month,)).fetchone()["n"]
         self.conn.execute("DELETE FROM budgets WHERE month = ?", (to_month,))
         cur = self.conn.execute(
             "INSERT INTO budgets (category_id, month, amount_cents) "

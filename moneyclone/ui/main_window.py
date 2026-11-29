@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 
 from ..core.db import connect
 from ..core.repository import Repository
+from ..core.importers import _money_to_cents, ImportError_ as ParseError
 from .register_model import RegisterModel, cents_to_str
 from .budget_window import BudgetWindow
 from .categories_dialog import CategoriesDialog
@@ -48,8 +49,8 @@ class NewAccountDialog(QDialog):
     def values(self):
         key = list(ACCOUNT_TYPE_LABELS)[self.type.currentIndex()]
         try:
-            cents = int(round(float(self.start.text().replace(",", "") or "0") * 100))
-        except ValueError:
+            cents = _money_to_cents(self.start.text())
+        except ParseError:
             cents = None
         return self.name.text(), key, cents
 
@@ -235,8 +236,8 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Argent", "Enter a payee and an amount.")
             return
         try:
-            cents = int(round(float(amount_text) * 100))
-        except ValueError:
+            cents = _money_to_cents(amount_text)
+        except ParseError:
             QMessageBox.warning(self, "Argent", "Amount must be a number.")
             return
         if self.direction.currentIndex() == 0 and cents > 0:
