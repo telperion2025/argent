@@ -81,6 +81,26 @@ class TestUISmoke(unittest.TestCase):
         w = BudgetWindow(self.repo)
         w.close()
 
+    def test_budget_edit_decimal_comma(self):
+        # the grid must let _money_to_cents handle separators: stripping
+        # commas used to turn "R150,00" into R15,000.00 (100x too large)
+        from PySide6.QtCore import Qt
+        from moneyclone.ui.budget_window import BudgetWindow
+        w = BudgetWindow(self.repo)
+        idx = w.model.index(0, 1)
+        cat_id = w.model._rows[0]["category_id"]
+        self.assertTrue(w.model.setData(idx, "R150,00", Qt.EditRole))
+        row = self.conn.execute(
+            "SELECT amount_cents FROM budgets WHERE category_id = ? AND month = ?",
+            (cat_id, w._month())).fetchone()
+        self.assertEqual(row["amount_cents"], 15000)
+        self.assertTrue(w.model.setData(idx, "1,000", Qt.EditRole))
+        row = self.conn.execute(
+            "SELECT amount_cents FROM budgets WHERE category_id = ? AND month = ?",
+            (cat_id, w._month())).fetchone()
+        self.assertEqual(row["amount_cents"], 100000)
+        w.close()
+
     def test_reports_window_all_reports(self):
         from moneyclone.ui.reports_window import ReportsWindow
         w = ReportsWindow(self.repo)
@@ -121,6 +141,29 @@ class TestUISmoke(unittest.TestCase):
         d.refresh_summary()
         self.assertEqual(len(d._tx_ids), 1)
         d.close()
+
+    def test_reconcile_load_many_rows_no_slot_errors(self):
+        # itemChanged fires during _load(); refresh_summary() must not
+        # dereference checkbox items for rows that are not populated yet
+        import sys
+        from moneyclone.ui.reconcile_dialog import ReconcileDialog
+        for i in range(4):
+            self.repo.add_transaction(self.acct, f"2026-01-{10 + i:02d}",
+                                      f"Payee {i}", -100 * (i + 1), None)
+        captured = []
+        old_hook = sys.excepthook
+        sys.excepthook = lambda *args: captured.append(args)
+        try:
+            d = ReconcileDialog(self.repo, self.acct)
+            d.check_all()
+            d.refresh_summary()
+            self.assertEqual(len(d._tx_ids),
+                             len(self.repo.unreconciled(self.acct)))
+            d.close()
+        finally:
+            sys.excepthook = old_hook
+        self.assertEqual(captured, [],
+                         [f"{a[0].__name__}: {a[1]}" for a in captured])
 
     def test_transfer_via_form(self):
         other = self.repo.add_account("Smoke Savings", "savings", 0)

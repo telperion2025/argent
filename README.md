@@ -1,4 +1,4 @@
-# Argent — V0.11
+# Argent — V0.14
 
 A Python clone of Microsoft Money Plus Sunset for macOS. (Formerly "Money Clone".)
 
@@ -98,6 +98,11 @@ Run the full harness (core unit tests + compile check of every source file):
 
 - `--core` runs only the stdlib unit tests under `tests/` (no Qt needed).
 - `--ui` byte-compiles all sources, catching syntax errors even without PySide6 installed.
+- V0.14 offscreen-Qt fixes: budget cells no longer strip commas before parsing
+  (typing `R150,00` used to persist R15,000.00 — 100x too much); the reconcile
+  dialog blocks `itemChanged` while loading rows and guards missing checkbox
+  items, so multi-row reconciliations no longer throw in Qt slots. Both have
+  permanent regression tests in `tests/test_ui_smoke.py`.
 - V0.13: portability + CI. The flag-rejection test now derives the repo root
   from __file__ (was a hardcoded path — the suite was red on a clean
   checkout). GitHub Actions workflow runs the whole harness on every push,

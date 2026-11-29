@@ -90,7 +90,9 @@ class BudgetTableModel(QAbstractTableModel):
         if role != Qt.EditRole or index.column() != 1:
             return False
         row = self._rows[index.row()]
-        value = str(value).strip().replace(",", "")
+        # _money_to_cents already handles decimal commas and thousands
+        # separators. Stripping commas here turns "R150,00" into R15,000.00.
+        value = str(value).strip()
         if not value:
             cents = 0
         else:

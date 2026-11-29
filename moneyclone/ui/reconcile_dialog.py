@@ -89,6 +89,9 @@ class ReconcileDialog(QDialog):
 
     def _load(self):
         rows = self.repo.unreconciled(self.account_id)
+        # itemChanged fires as each checkbox is inserted; refresh_summary()
+        # would then inspect rows whose checkbox item does not exist yet.
+        self.table.blockSignals(True)
         self.table.setRowCount(len(rows))
         self._tx_ids = []
         self._amounts = []  # signed cents per row: the display text is not
@@ -108,6 +111,7 @@ class ReconcileDialog(QDialog):
                 cents_to_str(-amt) if amt < 0 else ""))
             self._tx_ids.append(r["id"])
             self._amounts.append(r["amount_cents"])
+        self.table.blockSignals(False)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.refresh_summary()
 
@@ -122,7 +126,8 @@ class ReconcileDialog(QDialog):
     def _checked_sum(self) -> int:
         total = 0
         for r in range(self.table.rowCount()):
-            if self.table.item(r, 0).checkState() == Qt.Checked:
+            item = self.table.item(r, 0)
+            if item is not None and item.checkState() == Qt.Checked:
                 total += self._row_amount(r)
         return total
 
