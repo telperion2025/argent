@@ -181,6 +181,9 @@ class MainWindow(QMainWindow):
             item.setData(0, Qt.UserRole, acct["id"])
             self._acct_items[acct["id"]] = item
         self.account_tree.expandAll()
+        # keep the current account selected across reloads
+        if self.current_account_id in self._acct_items:
+            self.account_tree.setCurrentItem(self._acct_items[self.current_account_id])
         self._reload_categories()
         current = self.transfer_combo.currentData()
         self.transfer_combo.blockSignals(True)
@@ -351,6 +354,19 @@ class MainWindow(QMainWindow):
                 self.conn.execute(
                     "UPDATE transactions SET transfer_account_id = NULL "
                     "WHERE transfer_account_id = ?",
+                    (acct_id,),
+                )
+                # surviving transfer legs in OTHER accounts point at legs
+                # that are about to be cascade-deleted: clear the cross-link
+                self.conn.execute(
+                    "UPDATE transactions SET transfer_pair_id = NULL "
+                    "WHERE transfer_pair_id IN "
+                    "  (SELECT id FROM transactions WHERE account_id = ?)",
+                    (acct_id,),
+                )
+                # bills attached to this account would block the delete too
+                self.conn.execute(
+                    "UPDATE bills SET account_id = NULL WHERE account_id = ?",
                     (acct_id,),
                 )
                 self.conn.execute("DELETE FROM accounts WHERE id = ?", (acct_id,))

@@ -45,15 +45,8 @@ class Bills:
         day = min(bill["day_of_month"], _days_in_month(y, m))
         due = date(y, m, day)
         last = bill["last_posted"] or ""
-        if last and str(due) <= last:
-            # advance until the occurrence is after the last posted one
-            while str(due) <= last:
-                m += 1
-                if m == 13:
-                    m, y = 1, y + 1
-                day = min(bill["day_of_month"], _days_in_month(y, m))
-                due = date(y, m, day)
-        elif not last and due < today:
+        # advance while the occurrence was already posted OR is in the past
+        while (last and str(due) <= last) or due < today:
             m += 1
             if m == 13:
                 m, y = 1, y + 1
@@ -108,6 +101,22 @@ class Bills:
         )
         self.conn.commit()
         return cur.lastrowid
+
+    def skip(self, bill_id: int, today: Optional[date] = None) -> str:
+        """Skip the next occurrence: pretend it was posted on its due date.
+        Returns the skipped date. The bill stays active and recurs next month."""
+        today = today or date.today()
+        b = self.conn.execute(
+            "SELECT * FROM bills WHERE id = ?", (bill_id,)).fetchone()
+        if b is None:
+            raise ValueError("bill not found")
+        due = self.next_due(b, today)
+        self.conn.execute(
+            "UPDATE bills SET last_posted = ? WHERE id = ?",
+            (due.isoformat(), bill_id),
+        )
+        self.conn.commit()
+        return due.isoformat()
 
     def set_active(self, bill_id: int, active: bool) -> None:
         self.conn.execute(

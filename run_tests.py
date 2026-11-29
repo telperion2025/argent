@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Argent test harness.
+
+Runs the full suite in one command:
+
+    python3 run_tests.py            # core unit tests + UI compile check
+    python3 run_tests.py --core     # core unit tests only
+    python3 run_tests.py --ui       # UI compile check only
+
+The core tests are stdlib-only unittest (they need no Qt). The UI check
+byte-compiles every moneyclone source file, which catches syntax errors even
+where PySide6 is not installed (UI behaviour is verified on the Mac itself).
+"""
+
+from __future__ import annotations
+
+import py_compile
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+
+
+def run_core() -> int:
+    loader = unittest.TestLoader()
+    suite = loader.discover(str(ROOT / "tests"), pattern="test_*.py")
+    runner = unittest.TextTestRunner(verbosity=2)
+    result = runner.run(suite)
+    return 0 if result.wasSuccessful() else 1
+
+
+def run_ui() -> int:
+    print("-" * 70)
+    print("Compile check: all moneyclone sources")
+    print("-" * 70)
+    failed = []
+    count = 0
+    for path in sorted((ROOT / "moneyclone").rglob("*.py")):
+        count += 1
+        try:
+            py_compile.compile(str(path), doraise=True)
+        except py_compile.PyCompileError as e:
+            failed.append((path.name, str(e)))
+            print(f"FAIL  {path.relative_to(ROOT)}")
+    if not failed:
+        print(f"OK    {count} files compile cleanly")
+        return 0
+    for name, err in failed:
+        print(f"  {name}: {err}")
+    return 1
+
+
+def main() -> int:
+    args = set(sys.argv[1:])
+    results = []
+    if "--ui" not in args:
+        results.append(("core", run_core()))
+    if "--core" not in args:
+        results.append(("ui", run_ui()))
+    print("=" * 70)
+    for name, code in results:
+        print(f"{name.upper():5}  {'PASS' if code == 0 else 'FAIL'}")
+    return 1 if any(c for _, c in results) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

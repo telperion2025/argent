@@ -71,6 +71,7 @@ class BudgetTableModel(QAbstractTableModel):
                     return ""
                 if row["income"]:
                     return "Below" if row["variance"] < 0 else "Above"
+                return "Over" if row["variance"] < 0 else "Under"
         if role == Qt.TextAlignmentRole and c in (1, 2, 3, 4):
             return int(Qt.AlignRight | Qt.AlignVCenter)
         if role == Qt.ForegroundRole and c in (3, 4) and row["variance"] < 0:  # expenses over budget; income below

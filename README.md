@@ -89,3 +89,18 @@ moneyclone/
 ## Roadmap import: QIF, OFX, CSV with column mapping
 - V0.5 investing: portfolio, holdings, price history
 - V0.6 loans: amortization, payment posting
+
+## Testing
+
+Run the full harness (core unit tests + compile check of every source file):
+
+    python3 run_tests.py
+
+- `--core` runs only the stdlib unit tests under `tests/` (no Qt needed).
+- `--ui` byte-compiles all sources, catching syntax errors even without PySide6 installed.
+- V0.8 adds a permanent regression suite covering all bugs found in earlier
+  review passes (register layout, account deletion FKs, net worth with
+  securities, payee memory, cash-flow/uncategorized, invalid dates, QIF
+  `!Account`/cleared marks) plus the new fixes (reconcile-from-last-statement
+  balance, transfer-pair cleanup on account delete, bill skip, ZAR parsing,
+  amortization dust).

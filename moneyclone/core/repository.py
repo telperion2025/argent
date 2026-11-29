@@ -248,7 +248,7 @@ class Repository:
                                       WHERE security_id = p1.security_id)) p
                  ON p.security_id = h.security_id"""
         ).fetchone()
-        return row["v"]
+        return int(round(row["v"]))
 
     def net_worth(self) -> int:
         # balances are signed: debt on a credit card is negative, so a

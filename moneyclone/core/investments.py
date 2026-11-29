@@ -81,6 +81,8 @@ class Investments:
             symbol = parts[0].upper()
             if _is_date(parts[1]):
                 # symbol,date,price order
+                if len(parts) < 3:
+                    raise ValueError(f"Price row {i + 1}: date given but no price")
                 date_txt, price_txt = parts[1], parts[2]
             else:
                 # symbol,price,date order (date optional)

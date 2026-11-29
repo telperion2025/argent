@@ -20,7 +20,8 @@ class ImportError_(Exception):
 def _money_to_cents(value: str) -> int:
     """Parse a money string into cents. Handles 'R 25.00', '-1,234.56',
     European '34,50' (decimal comma) and mixed '1.234,56'."""
-    v = value.strip().replace("R", "").replace("ZAR", "")
+    v = value.strip()
+    v = v.replace("ZAR", "").replace("R", "")  # ZAR first: R alone eats the ZA
     v = v.replace(" ", "").replace("$", "").lstrip("+")
     if "," in v and "." in v:
         # both separators: the last one is the decimal point
@@ -119,9 +120,13 @@ def parse_qif(text: str, date_pref: Optional[str] = None) -> list[dict]:
             if value.startswith("["):
                 current["transfer"] = value.strip("[]")
             else:
-                current["category"] = value.replace(":", " : ")
-        elif code == "C" and value.upper().startswith(("X", "*")):
-            current["status"] = "c"
+                current["category"] = re.sub(r"\s*:\s*", " : ", value)
+        elif code == "C":
+            v = value.upper()
+            if v.startswith(("X", "*", "C")):
+                current["status"] = "c"
+            elif v.startswith("R"):
+                current["status"] = "r"
     if current.get("amount_cents") is not None:
         rows.append(current)
     for r in rows:

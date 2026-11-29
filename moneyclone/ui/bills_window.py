@@ -156,12 +156,12 @@ class BillsWindow(QDialog):
         self.reload()
 
     def skip_selected(self):
-        # marks the item inactive so it stops appearing
+        # skips the next occurrence only; the bill recurs next month
         sel = self._selected()
         if not sel:
             return
         for b in sel:
-            self.bills.set_active(b["id"], False)
+            self.bills.skip(b["id"])
         self.reload()
 
     def delete_selected(self):

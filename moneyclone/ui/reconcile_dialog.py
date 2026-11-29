@@ -24,7 +24,15 @@ class ReconcileDialog(QDialog):
             (account_id,),
         ).fetchone()
         self.account_name = acct["name"]
-        self.start_cents = acct["start_balance_cents"]
+        # reconcile FROM the last reconciled balance: opening balance plus
+        # everything already marked reconciled. Starting from the plain
+        # opening balance made the difference wrong from statement #2 on.
+        reconciled = repo.conn.execute(
+            "SELECT COALESCE(SUM(amount_cents), 0) AS s FROM transactions "
+            "WHERE account_id = ? AND status = 'r'",
+            (account_id,),
+        ).fetchone()["s"]
+        self.start_cents = acct["start_balance_cents"] + reconciled
         self.setWindowTitle(f"Reconcile {self.account_name}")
         self.resize(760, 520)
 

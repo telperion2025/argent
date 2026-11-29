@@ -99,11 +99,16 @@ class Loans:
             principal = min(pmt - interest, balance)
             if principal <= 0:  # rate too high for payment; guard against infinite loop
                 break
+            # integer rounding can leave a few cents of dust; fold it into the
+            # final payment when the residual is far below a normal principal
+            # installment, instead of producing a dust row
+            if 0 < balance - principal < principal:
+                principal = balance
             due = _add_months(start, made + len(rows))
             rows.append({
                 "number": number,
                 "date": due.isoformat(),
-                "payment": pmt,
+                "payment": interest + principal,
                 "interest": interest,
                 "principal": principal,
                 "balance": balance - principal,
@@ -157,4 +162,4 @@ class Loans:
                  f"Loan payment #{nxt}", -(amount_cents + extra_principal_cents)),
             )
         self.conn.commit()
-        return cur.lastrowid
+        return nxt
