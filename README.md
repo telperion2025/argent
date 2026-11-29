@@ -103,6 +103,11 @@ Generated from a seeded demo database with PySide6 running offscreen
 - V0.5 investing: portfolio, holdings, price history
 - V0.6 loans: amortization, payment posting
 
+## User manual
+
+A full user manual — including a hands-on tutorial that walks through every
+feature — lives in [`manuals/argent-user-manual.md`](manuals/argent-user-manual.md).
+
 ## Testing
 
 Run the full harness (core unit tests + compile check of every source file):
