@@ -7,13 +7,20 @@ If macOS says it cannot check Argent for malicious software, this copy was
 not signed with an Apple developer certificate. Continue only if you got it
 from someone you trust:
 
-3. Close the message.
-4. Open System Settings, then Privacy & Security, and scroll down.
-5. Next to the message about Argent, click Open Anyway, then confirm.
+On macOS 12 to 14:
+3. Close the message. In Applications, hold down the Control key and
+   click Argent.
+4. Choose Open, then click Open again.
+
+On macOS 15 or later:
+3. Close the message. Open System Settings, then Privacy & Security, and
+   scroll down.
+4. Next to the message about Argent, click Open Anyway, then confirm.
 
 You only have to do this once for each new version.
 
-Argent needs macOS 12 or later. Your data is kept in
+Argent needs macOS 12 (Monterey) or later. To see which one you have,
+choose About This Mac in the Apple menu. Your data is kept in
 Documents > Argent, with automatic backups in the folder
 "Argent Backups" next to it. The manual is in the Help menu.
 

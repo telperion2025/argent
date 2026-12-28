@@ -136,6 +136,43 @@ class TestUISmoke(unittest.TestCase):
         w.reload()
         w.close()
 
+    def test_import_dialog_reads_a_bank_csv(self):
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QFileDialog
+        from argent.ui.import_dialog import ImportDialog
+        d = ImportDialog(self.repo)
+
+        def choose(name, text):
+            path = os.path.join(self._tmp.name, name)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+            with patch.object(QFileDialog, "getOpenFileName",
+                              return_value=(path, "")):
+                d.pick_file()
+            return [r["amount_cents"] for r in d._rows]
+        above = "ACCOUNT TRANSACTION HISTORY,,,\n,,,\nBalance:,1.00,1.00,\n"
+        self.assertEqual(
+            choose("fnb.csv", above + "Date,Amount,Balance,Description\n"
+                   "2026/02/10,-5.00,10.00,A\n2026/02/11,2.00,12.00,B\n"),
+            [-500, 200])
+        self.assertIn("agree with the bank", d.status_label.text())
+        self.assertTrue(d.header_check.isChecked())
+        # no column names, a line that is only a balance, and turned signs
+        self.assertEqual(
+            choose("other.csv", "10Feb2026,BALANCE B/FORWARD,0,20.00\n"
+                   "10Feb2026,A,5.00,15.00\n11Feb2026,B,-2.00,17.00\n"
+                   "12Feb2026,C,3.00,14.00\n"),
+            [-500, 200, -300])
+        self.assertFalse(d.header_check.isChecked())
+        self.assertIn("turned the amounts round", d.status_label.text())
+        self.assertIn("B/FORWARD", d.status_label.text())
+        # a file is what it holds, whatever it is called
+        self.assertEqual(choose("x.txt", "!Type:Bank\nD5/1/2026\nT-9\n^\n"),
+                         [-900])
+        self.assertEqual(choose("empty.csv", ""), [])
+        self.assertEqual(d.preview.rowCount(), 0)
+        d.close()
+
     def test_import_dialog(self):
         from argent.ui.import_dialog import ImportDialog
         d = ImportDialog(self.repo)
