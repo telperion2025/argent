@@ -24,6 +24,15 @@ FIELD_LABELS = {
 }
 
 
+def decode_statement(data: bytes) -> str:
+    """Banks export UTF-8 or the older Windows encoding, without saying which."""
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = data.decode("cp1252", errors="replace")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
 class ImportDialog(QDialog):
     def __init__(self, repo: Repository, parent=None):
         super().__init__(parent)
@@ -103,8 +112,8 @@ class ImportDialog(QDialog):
         if not path:
             return
         try:
-            with open(path, encoding="utf-8-sig", errors="replace") as f:
-                self._text = f.read()
+            with open(path, "rb") as f:
+                self._text = decode_statement(f.read())
         except OSError as e:
             QMessageBox.warning(self, "Import", f"Cannot read file: {e}")
             return
@@ -185,7 +194,7 @@ class ImportDialog(QDialog):
                     delimiter=self._delimiter,
                     date_pref=self.date_order.currentData(),
                 )
-        except ImportError_ as e:
+        except (ImportError_, csv.Error) as e:
             self._rows = []
             self.status_label.setText(f"Error: {e}")
             self.preview.setRowCount(0)

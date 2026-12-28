@@ -1,4 +1,4 @@
-# Argent — V0.17.0
+# Argent — V0.18.0
 
 Argent — a personal finance manager for macOS, modelled on Microsoft Money Plus Sunset.
 
@@ -53,7 +53,16 @@ Argent — a personal finance manager for macOS, modelled on Microsoft Money Plu
   - summary: balance, monthly payment, payments made/remaining,
     interest paid and still to come
 
-## Run it (macOS)
+## Install the Mac app
+
+Every pull request and version tag builds a disk image for Apple silicon and
+one for Intel Macs (Actions → mac-app → Artifacts). Pushing a tag such as
+`v0.18.0` also puts both in a draft release. The app needs macOS 12 or later
+and nothing else. It is not signed with an Apple developer certificate, so the
+first start needs System Settings → Privacy & Security → Open Anyway; the
+disk image contains the steps.
+
+## Run from source
 
 ```bash
 pip3 install PySide6
@@ -61,7 +70,8 @@ cd argent            # the repository root (the package is argent/)
 python3 -m argent ~/Documents/argent.money
 ```
 
-The database file is created automatically on first run; existing V0.1 databases
+The database file is created automatically on first run. Without a file name,
+Argent opens the last file used. Existing V0.1 databases
 are migrated automatically (the budgets table is added on open).
 
 ## Layout
@@ -69,6 +79,10 @@ are migrated automatically (the budgets table is added on open).
 argent/
   __main__.py            entry point
   core/db.py             schema, connection, category seeding
+  core/files.py          opening checks, permissions, automatic backups, restore
+  core/undo.py           undo by snapshot
+  ui/session.py          the running app: open file, lock, errors
+  ui/help_window.py      the manual inside the app
   core/repository.py     account/transaction/payee operations
   core/budgets.py        monthly budgets, actuals, variance
   ui/register_model.py   Qt table model for the register
@@ -118,6 +132,16 @@ Run the full harness (core unit tests + compile check of every source file):
 
 - `--core` runs only the stdlib unit tests under `tests/` (no Qt needed).
 - `--ui` byte-compiles all sources, catching syntax errors even without PySide6 installed.
+- V0.18.0 release readiness. Automatic backups: at the first opening of each
+  day and whenever Argent closes, with File → Restore from Backup…. Edit →
+  Undo for the last ten changes. Damaged, foreign, locked, missing and
+  newer-version files are explained, with a way back, instead of ending in a
+  traceback; a lost file is never silently replaced by an empty one. Data
+  files and backups are readable by their owner only. Two copies of Argent
+  cannot open one file. File → New File… and Open…, the last file reopens,
+  the manual is in the Help menu, and unexpected errors are shown and logged.
+  Statements in the older Windows encoding import correctly. The Mac app is
+  built and tested on macOS by GitHub Actions (`packaging/`).
 - V0.17.0 codebase-review fixes. The test harness imports the renamed package
   again (the whole suite failed to load since V0.16.0). Data loss: copying an
   empty month no longer wipes the current budget; re-imported QIF transfers
@@ -138,7 +162,7 @@ Run the full harness (core unit tests + compile check of every source file):
   is renamed `moneyclone` → `argent` (imports, entry point, tests); launch with
   `python3 -m argent`. Documentation refers to the app as Argent throughout.
 - V0.15.2: a loan payment larger than the exact payoff amount is now capped at
-  interest + outstanding balance (matching Money's behaviour). Previously the
+  interest + outstanding balance. Previously the
   full entered amount was debited from the linked account while the loan only
   absorbed the payoff, silently swallowing the excess. Regression test added.
 - V0.15.1: a QIF `L[Account]` marker naming an account that does not exist (or

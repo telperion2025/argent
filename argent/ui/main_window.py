@@ -4,9 +4,12 @@ checkbook register on the right, plus a new-transaction form and dialogs.
 
 from __future__ import annotations
 
-import sys
+import sqlite3
+from contextlib import contextmanager
+from pathlib import Path
 
 from PySide6.QtCore import Qt, QDate
+from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
     QMainWindow, QSplitter, QTreeWidget, QTreeWidgetItem, QTableView, QHeaderView,
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QDateEdit, QComboBox,
@@ -14,7 +17,10 @@ from PySide6.QtWidgets import (
     QFileDialog,
 )
 
+from .. import __version__
+from ..core import files
 from ..core.db import backup_database, connect
+from ..core.undo import UndoStack
 from ..core.repository import Repository
 from ..core.importers import _money_to_cents, ImportError_ as ParseError
 from .register_model import RegisterModel, cents_to_str
@@ -26,6 +32,7 @@ from .portfolio_window import PortfolioWindow
 from .loans_window import LoansWindow
 from .reconcile_dialog import ReconcileDialog
 from .bills_window import BillsWindow
+from .help_window import HelpWindow, manual_path
 
 ACCOUNT_TYPE_LABELS = {"checking": "Checking", "savings": "Savings", "credit": "Credit Card", "investment": "Investment"}
 
@@ -57,11 +64,17 @@ class NewAccountDialog(QDialog):
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, db_path):
+    def __init__(self, db_path, conn=None, session=None):
+        """session is the running app; without one (in tests) the commands
+        that open other files are left out."""
         super().__init__()
-        self.setWindowTitle("Argent")
+        self.setWindowTitle(
+            f"Argent: {Path(db_path).stem}" if session else "Argent")
         self.resize(1100, 650)
-        self.conn = connect(db_path)
+        self.path = str(db_path)
+        self.session = session
+        self.conn = conn or connect(db_path)
+        self.undo_stack = UndoStack(self.conn)
         self.repo = Repository(self.conn)
         self.current_account_id = None
         self.model = None
@@ -74,6 +87,13 @@ class MainWindow(QMainWindow):
 
     def _build_menu(self):
         file_menu = self.menuBar().addMenu("&File")
+        if self.session is not None:
+            act_new = file_menu.addAction("New File…")
+            act_new.triggered.connect(self.session.new_file)
+            act_open = file_menu.addAction("Open…")
+            act_open.setShortcut(QKeySequence.Open)
+            act_open.triggered.connect(self.session.open_other)
+            file_menu.addSeparator()
         act_new_acct = file_menu.addAction("New Account…")
         act_new_acct.triggered.connect(self.new_account)
         act_del_acct = file_menu.addAction("Delete Account…")
@@ -84,9 +104,17 @@ class MainWindow(QMainWindow):
         file_menu.addSeparator()
         act_backup = file_menu.addAction("Save Backup Copy…")
         act_backup.triggered.connect(self.save_backup)
+        act_restore = file_menu.addAction("Restore from Backup…")
+        act_restore.triggered.connect(self.restore_backup)
         file_menu.addSeparator()
         act_quit = file_menu.addAction("Quit")
         act_quit.triggered.connect(self.close)
+
+        edit_menu = self.menuBar().addMenu("&Edit")
+        self.act_undo = edit_menu.addAction("Undo")
+        self.act_undo.setShortcut(QKeySequence.Undo)
+        self.act_undo.setEnabled(False)
+        self.act_undo.triggered.connect(self.undo)
 
         account_menu = self.menuBar().addMenu("&Account")
         act_recon = account_menu.addAction("Reconcile Account…")
@@ -115,6 +143,14 @@ class MainWindow(QMainWindow):
         reports_menu = self.menuBar().addMenu("&Reports")
         act_reports = reports_menu.addAction("Reports…")
         act_reports.triggered.connect(self.show_reports)
+
+        help_menu = self.menuBar().addMenu("&Help")
+        if manual_path() is not None:
+            act_manual = help_menu.addAction("User Manual")
+            act_manual.setShortcut(QKeySequence.HelpContents)
+            act_manual.triggered.connect(self.show_manual)
+        act_about = help_menu.addAction("About Argent")
+        act_about.triggered.connect(self.show_about)
 
     def _build_ui(self):
         splitter = QSplitter(Qt.Horizontal)
@@ -177,6 +213,57 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(splitter)
         self.statusBar().showMessage("Ready")
 
+    # ---- Undo and window -------------------------------------------------
+
+    @contextmanager
+    def _undoable(self, label: str):
+        """Changes made inside the block can be undone as one step."""
+        try:
+            with self.undo_stack.step(label):
+                yield
+        finally:
+            self._update_undo()
+
+    def _update_undo(self):
+        label = self.undo_stack.label()
+        self.act_undo.setEnabled(label is not None)
+        self.act_undo.setText(f"Undo {label}" if label else "Undo")
+
+    def undo(self):
+        label = self.undo_stack.undo()
+        self._refresh_all()
+        self._update_undo()
+        if label:
+            self.statusBar().showMessage(f"Undone: {label}", 10000)
+
+    def _refresh_all(self):
+        """Show the file again after its contents were replaced."""
+        if self.conn.execute("SELECT 1 FROM accounts WHERE id = ?",
+                             (self.current_account_id,)).fetchone() is None:
+            self._clear_register()
+        self._reload_accounts()
+        self._on_account_selected()
+
+    def _clear_register(self):
+        self.current_account_id = None
+        self.table.setModel(None)
+
+    def closeEvent(self, event):
+        if self.session is not None:
+            self.session.finish()
+        super().closeEvent(event)
+
+    def show_manual(self):
+        self.manual = HelpWindow(manual_path(), self)
+        self.manual.show()
+
+    def show_about(self):
+        QMessageBox.about(
+            self, "About Argent",
+            f"<b>Argent {__version__}</b><br>A personal finance manager.<br><br>"
+            f"Your data is in one file on this computer:<br>{self.path}<br><br>"
+            "Built with Python and Qt for Python (LGPL).")
+
     # ---- Slots -----------------------------------------------------------
 
     def _transfer_label(self, account_name: str) -> str:
@@ -212,6 +299,10 @@ class MainWindow(QMainWindow):
             item.setData(0, Qt.UserRole, acct["id"])
             self._acct_items[acct["id"]] = item
         self.account_tree.expandAll()
+        if self.current_account_id is None:
+            self.title_label.setText(
+                "Select an account" if self._acct_items
+                else "Welcome. Choose File → New Account… to begin.")
         # keep the current account selected across reloads
         if self.current_account_id in self._acct_items:
             self.account_tree.setCurrentItem(self._acct_items[self.current_account_id])
@@ -280,27 +371,29 @@ class MainWindow(QMainWindow):
                     from_id, to_id = self.current_account_id, to_account
                 else:
                     from_id, to_id = to_account, self.current_account_id
-                self.repo.add_transfer(
-                    from_account=from_id,
-                    to_account=to_id,
-                    date_iso=self.date_edit.date().toString("yyyy-MM-dd"),
-                    amount_cents=abs(cents),
-                    memo=payee,
-                )
+                with self._undoable("Add Transfer"):
+                    self.repo.add_transfer(
+                        from_account=from_id,
+                        to_account=to_id,
+                        date_iso=self.date_edit.date().toString("yyyy-MM-dd"),
+                        amount_cents=abs(cents),
+                        memo=payee,
+                    )
                 self.transfer_combo.setCurrentIndex(0)
             elif to_account == self.current_account_id:
                 QMessageBox.warning(self, "Argent",
                                     "Choose a different account to transfer to.")
                 return
             else:
-                self.repo.add_transaction(
-                    account_id=self.current_account_id,
-                    date_iso=self.date_edit.date().toString("yyyy-MM-dd"),
-                    payee_text=payee,
-                    amount_cents=cents,
-                    category_id=self.category_combo.currentData(),
-                    memo="",
-                )
+                with self._undoable("Add Transaction"):
+                    self.repo.add_transaction(
+                        account_id=self.current_account_id,
+                        date_iso=self.date_edit.date().toString("yyyy-MM-dd"),
+                        payee_text=payee,
+                        amount_cents=cents,
+                        category_id=self.category_combo.currentData(),
+                        memo="",
+                    )
         except ValueError as e:
             QMessageBox.warning(self, "Argent", str(e))
             return
@@ -345,7 +438,8 @@ class MainWindow(QMainWindow):
         ) != QMessageBox.Yes:
             return
         try:
-            self.repo.delete_transaction(tx_id)
+            with self._undoable("Delete Transaction"):
+                self.repo.delete_transaction(tx_id)
         except ValueError as e:
             QMessageBox.warning(self, "Argent", f"Cannot delete: {e}")
             return
@@ -403,15 +497,16 @@ class MainWindow(QMainWindow):
             category = category_combo.currentData()
             keep_split = category == "split"
             try:
-                self.repo.update_transaction(
-                    tx_id,
-                    date_edit.date().toString("yyyy-MM-dd"),
-                    payee_edit.text(),
-                    cents,
-                    None if keep_split else category,
-                    memo_edit.text(),
-                    replace_splits=is_split and not keep_split,
-                )
+                with self._undoable("Edit Transaction"):
+                    self.repo.update_transaction(
+                        tx_id,
+                        date_edit.date().toString("yyyy-MM-dd"),
+                        payee_edit.text(),
+                        cents,
+                        None if keep_split else category,
+                        memo_edit.text(),
+                        replace_splits=is_split and not keep_split,
+                    )
             except ValueError as e:
                 QMessageBox.warning(dlg, "Argent", str(e))
                 continue
@@ -421,7 +516,6 @@ class MainWindow(QMainWindow):
 
     def save_backup(self):
         """Snapshot the open database to a chosen file (safe while open)."""
-        import sqlite3
         path, _ = QFileDialog.getSaveFileName(
             self, "Save Backup", "", "Argent file (*.money)"
         )
@@ -431,10 +525,29 @@ class MainWindow(QMainWindow):
             path += ".money"
         try:
             backup_database(self.conn, path)
+            files.make_private(path)
         except (sqlite3.Error, OSError, ValueError) as e:
             QMessageBox.warning(self, "Argent", f"Backup failed: {e}")
             return
         self.statusBar().showMessage(f"Backup saved: {path}", 10000)
+
+    def restore_backup(self):
+        from .session import RestoreDialog
+        dlg = RestoreDialog(Path(self.path), self)
+        if not dlg.exec() or dlg.chosen is None:
+            return
+        try:
+            before = files.restore_open_file(self.conn, self.path, dlg.chosen)
+        except (files.OpenError, sqlite3.Error, OSError, ValueError) as e:
+            QMessageBox.warning(self, "Argent", f"The backup was not restored. {e}")
+            return
+        self.undo_stack.clear()
+        self._refresh_all()
+        self._update_undo()
+        QMessageBox.information(
+            self, "Argent",
+            "The backup is restored. What you had before is kept in:\n"
+            f"{before}")
 
     def reconcile_account(self):
         if self.current_account_id is None:
@@ -442,8 +555,9 @@ class MainWindow(QMainWindow):
                 self, "Argent", "Select an account to reconcile first."
             )
             return
-        dlg = ReconcileDialog(self.repo, self.current_account_id, self)
-        dlg.exec()
+        with self._undoable("Reconcile"):
+            dlg = ReconcileDialog(self.repo, self.current_account_id, self)
+            dlg.exec()
         self._on_account_selected()
 
     def clear_reconciliation(self):
@@ -456,31 +570,36 @@ class MainWindow(QMainWindow):
             "Mark all reconciled transactions in this account as cleared again?",
             QMessageBox.Yes | QMessageBox.No,
         ) == QMessageBox.Yes:
-            n = self.repo.clear_reconciled(self.current_account_id)
+            with self._undoable("Clear Reconciliation"):
+                n = self.repo.clear_reconciled(self.current_account_id)
             self._on_account_selected()
             QMessageBox.information(
                 self, "Argent", f"{n} transaction(s) marked cleared.")
 
     def show_bills(self):
-        dlg = BillsWindow(self.repo, self)
-        dlg.exec()
+        with self._undoable("Bills Changes"):
+            dlg = BillsWindow(self.repo, self)
+            dlg.exec()
         self._reload_accounts()
         if self.current_account_id is not None:
             self._on_account_selected()
 
     def show_loans(self):
-        dlg = LoansWindow(self.repo, self)
-        dlg.exec()
+        with self._undoable("Loans Changes"):
+            dlg = LoansWindow(self.repo, self)
+            dlg.exec()
         self._reload_accounts()
 
     def show_portfolio(self):
-        dlg = PortfolioWindow(self.repo, self)
-        dlg.exec()
+        with self._undoable("Portfolio Changes"):
+            dlg = PortfolioWindow(self.repo, self)
+            dlg.exec()
         self._reload_accounts()
 
     def import_file(self):
-        dlg = ImportDialog(self.repo, self)
-        dlg.exec()
+        with self._undoable("Import"):
+            dlg = ImportDialog(self.repo, self)
+            dlg.exec()
         self._reload_accounts()
         if self.current_account_id is not None:
             self._on_account_selected()
@@ -490,13 +609,15 @@ class MainWindow(QMainWindow):
         dlg.exec()
 
     def show_budget(self):
-        dlg = BudgetWindow(self.repo, self)
-        dlg.exec()
+        with self._undoable("Budget Changes"):
+            dlg = BudgetWindow(self.repo, self)
+            dlg.exec()
         self._reload_accounts()
 
     def manage_categories(self):
-        dlg = CategoriesDialog(self.repo, self)
-        dlg.exec()
+        with self._undoable("Category Changes"):
+            dlg = CategoriesDialog(self.repo, self)
+            dlg.exec()
         self._reload_categories()
 
     def new_account(self):
@@ -510,7 +631,8 @@ class MainWindow(QMainWindow):
                 QMessageBox.warning(dlg, "Argent", "Opening balance must be a number.")
                 continue
             try:
-                self.repo.add_account(name, type_, cents)
+                with self._undoable("New Account"):
+                    self.repo.add_account(name, type_, cents)
             except ValueError as e:
                 QMessageBox.warning(dlg, "Argent", str(e))
                 continue
@@ -542,19 +664,10 @@ class MainWindow(QMainWindow):
         )
         if ok == QMessageBox.Yes:
             try:
-                self.repo.delete_account(acct_id)
+                with self._undoable("Delete Account"):
+                    self.repo.delete_account(acct_id)
             except Exception as e:
                 QMessageBox.warning(self, "Argent", f"Could not delete account: {e}")
                 return
-            self.current_account_id = None
-            self.title_label.setText("Select an account")
-            self.table.setModel(None)
+            self._clear_register()
             self._reload_accounts()
-
-
-def run(db_path: str) -> None:
-    from PySide6.QtWidgets import QApplication
-    app = QApplication(sys.argv)
-    win = MainWindow(db_path)
-    win.show()
-    sys.exit(app.exec())

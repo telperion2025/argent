@@ -38,6 +38,7 @@ class Repository:
                 (name, type_, start_balance_cents),
             )
         except sqlite3.IntegrityError as e:
+            self.conn.rollback()
             raise ValueError(f"account name already in use: {name}") from e
         self.conn.commit()
         return cur.lastrowid

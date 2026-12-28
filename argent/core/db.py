@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import sqlite3
 from pathlib import Path
+from typing import Optional
 
 SCHEMA = """
 PRAGMA foreign_keys = ON;
@@ -161,28 +162,45 @@ TX_LINES = """(
 )"""
 
 
+# Raise this when a change makes files unreadable for earlier versions.
+SCHEMA_VERSION = 1
+
+
 def connect(db_path: str | Path) -> sqlite3.Connection:
     """Open (creating if needed) the Money file and ensure the schema exists."""
     conn = sqlite3.connect(str(db_path))
+    try:
+        prepare(conn)
+    except BaseException:
+        conn.close()
+        raise
+    return conn
+
+
+def prepare(conn: sqlite3.Connection) -> None:
+    """Bring an open database up to the current schema."""
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
     _migrate(conn)
     _seed_categories(conn)
-    return conn
+    conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
 
-def backup_database(conn: sqlite3.Connection, path: str | Path) -> None:
-    """Snapshot the open database to another file (safe while in use)."""
+def backup_database(conn: sqlite3.Connection, path: str | Path,
+                    into: Optional[sqlite3.Connection] = None) -> None:
+    """Snapshot the open database to another file (safe while in use). If
+    that file is open already, pass its connection as into."""
     source = conn.execute("PRAGMA database_list").fetchone()[2]
     # SQLite would wait forever for its own lock if source and target were the
     # same file. samefile also sees through symlinks and hard links.
     if source and os.path.exists(path) and os.path.samefile(source, path):
         raise ValueError("choose a different file: that is the file you have open")
-    dest = sqlite3.connect(str(path))
+    dest = into or sqlite3.connect(str(path))
     try:
         conn.backup(dest)
     finally:
-        dest.close()
+        if into is None:
+            dest.close()
 
 
 def _migrate(conn: sqlite3.Connection) -> None:
