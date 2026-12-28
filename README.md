@@ -59,8 +59,7 @@ Every pull request and version tag builds a disk image for Apple silicon and
 one for Intel Macs (Actions → mac-app → Artifacts). Pushing a tag such as
 `v0.18.0` also puts both in a draft release. The app needs macOS 12 or later
 and nothing else. It is not signed with an Apple developer certificate, so the
-first start needs System Settings → Privacy & Security → Open Anyway; the
-disk image contains the steps.
+first start needs an extra step, which the disk image explains.
 
 ## Run from source
 

@@ -41,6 +41,8 @@ jobs:
           pyinstaller --noconfirm packaging/argent.spec
           codesign --verify --deep --strict dist/Argent.app
           file dist/Argent.app/Contents/MacOS/Argent
+      - name: Check that the app can start on the oldest macOS it claims
+        run: python packaging/check_minimum_macos.py dist/Argent.app
       - name: Open, screenshot and quit the app
         run: bash packaging/check_app.sh dist/Argent.app shots
       - name: Make the disk image

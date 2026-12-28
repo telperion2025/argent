@@ -1019,8 +1019,9 @@ in today's version.
 ### Who can read your file
 
 Only your own user account on the Mac: Argent sets this on the file and its
-backups. The file is not encrypted, so also turn on FileVault in System
-Settings → Privacy & Security, and take care where you send copies.
+backups. The file is not encrypted, so also turn on FileVault (System
+Settings → Privacy & Security, or System Preferences → Security & Privacy on
+macOS 12), and take care where you send copies.
 
 ---
 
