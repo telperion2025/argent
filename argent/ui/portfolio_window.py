@@ -14,10 +14,11 @@ from PySide6.QtCharts import QChart, QChartView, QLineSeries, QBarCategoryAxis, 
 from PySide6.QtGui import QPainter, QColor
 from PySide6.QtWidgets import QDateEdit, QFormLayout, QLineEdit
 
-from ..core.investments import Investments
+from ..core.investments import GAIN_METHODS, Investments
 from ..core.repository import Repository
 from ..core.importers import _money_to_cents, _price_to_cents, ImportError_ as ParseError
 from .register_model import cents_to_str, price_to_str
+from .widgets import select
 
 COLUMNS = ["Symbol", "Name", "Units", "Last Price", "Market Value",
            "Cost Basis", "Unrealized G/L", "Realized G/L", "Dividends"]
@@ -105,6 +106,13 @@ class PortfolioWindow(QDialog):
         btn_price.clicked.connect(self.update_prices)
         top.addWidget(btn_price)
         top.addStretch(1)
+        top.addWidget(QLabel("Share gains:"))
+        self.method_combo = QComboBox()
+        for key, label in GAIN_METHODS.items():
+            self.method_combo.addItem(label, key)
+        select(self.method_combo, self.inv.gain_method())
+        self.method_combo.currentIndexChanged.connect(self.change_method)
+        top.addWidget(self.method_combo)
         v.addLayout(top)
 
         self.tabs = QTabWidget()
@@ -130,6 +138,11 @@ class PortfolioWindow(QDialog):
         self.total_label.setFont(f)
         v.addWidget(self.total_label)
 
+        self.reload()
+
+    def change_method(self):
+        """Applies to the whole file and to past sales too."""
+        self.inv.set_gain_method(self.method_combo.currentData())
         self.reload()
 
     def _account_id(self):

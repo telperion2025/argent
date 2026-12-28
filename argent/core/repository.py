@@ -7,6 +7,7 @@ from datetime import date
 from typing import Optional
 
 from .investments import lowest_units
+from .loans import loan_debt
 from .validate import check_iso_date, check_cents
 
 
@@ -23,7 +24,8 @@ class Repository:
         sql += " ORDER BY name"
         return self.conn.execute(sql).fetchall()
 
-    ACCOUNT_TYPES = ("checking", "savings", "credit", "investment")
+    ACCOUNT_TYPES = ("checking", "savings", "credit", "investment",
+                     "cash", "asset", "liability")
 
     def add_account(self, name: str, type_: str, start_balance_cents: int = 0) -> int:
         name = name.strip()
@@ -43,9 +45,22 @@ class Repository:
         self.conn.commit()
         return cur.lastrowid
 
+    def set_archived(self, account_id: int, archived: bool) -> None:
+        """Close an account, which only hides it from lists, or reopen it."""
+        self.conn.execute("UPDATE accounts SET archived = ? WHERE id = ?",
+                          (int(archived), account_id))
+        self.conn.commit()
+
     def delete_account(self, account_id: int) -> None:
         """Delete an account and all its transactions. Loans, bills and
-        transfer legs that reference it are detached (kept, unlinked)."""
+        transfer legs that reference it are detached (kept, unlinked). An
+        account that holds what is owed on a loan cannot be deleted."""
+        loan = self.conn.execute(
+            "SELECT name FROM loans WHERE debt_account_id = ?", (account_id,)
+        ).fetchone()
+        if loan:
+            raise ValueError(f"it holds the balance of the loan {loan['name']!r}. "
+                             "Delete the loan first.")
         self.conn.execute(
             "UPDATE loans SET account_id = NULL WHERE account_id = ?",
             (account_id,),
@@ -65,9 +80,13 @@ class Repository:
         )
         # bills attached to this account would block the delete too
         self.conn.execute(
-            "UPDATE bills SET account_id = NULL WHERE account_id = ?",
+            "UPDATE bills SET account_id = NULL, auto_days = NULL, "
+            "transfer_account_id = NULL WHERE account_id = ?",
             (account_id,),
         )
+        self.conn.execute(
+            "UPDATE bills SET transfer_account_id = NULL "
+            "WHERE transfer_account_id = ?", (account_id,))
         self.conn.execute("DELETE FROM accounts WHERE id = ?", (account_id,))
         self.conn.commit()
 
@@ -194,10 +213,7 @@ class Repository:
         that adds up to amount_cents and replaces the single category."""
         check_cents(amount_cents)
         if splits:
-            for _, _, cents in splits:
-                check_cents(cents, "split amount")
-            if sum(cents for _, _, cents in splits) != amount_cents:
-                raise ValueError("split amounts must add up to the transaction")
+            self._check_splits(splits, amount_cents)
             category_id = None
         # a malformed date would silently poison every report (all queries
         # rely on strict ISO 'YYYY-MM-DD' string comparison)
@@ -222,9 +238,7 @@ class Repository:
                  amount_cents, category_id),
             )
             tx_id = cur.lastrowid
-            self.conn.executemany(
-                "INSERT INTO splits (transaction_id, category_id, memo, amount_cents) "
-                "VALUES (?, ?, ?, ?)", [(tx_id, *line) for line in splits or []])
+            self._insert_splits(tx_id, splits)
         except Exception:
             # payee creation must not survive a failed insert (e.g. bad
             # account id). A caller driving a batch passes commit=False and
@@ -235,6 +249,25 @@ class Repository:
         if commit:
             self.conn.commit()
         return tx_id
+
+    @staticmethod
+    def _check_splits(splits, amount_cents: int) -> None:
+        for _, _, cents in splits:
+            check_cents(cents, "split amount")
+        if sum(cents for _, _, cents in splits) != amount_cents:
+            raise ValueError("split amounts must add up to the transaction")
+
+    def _insert_splits(self, transaction_id: int, splits) -> None:
+        self.conn.executemany(
+            "INSERT INTO splits (transaction_id, category_id, memo, amount_cents) "
+            "VALUES (?, ?, ?, ?)", [(transaction_id, *line) for line in splits or []])
+
+    def splits_of(self, transaction_id: int) -> list[tuple[Optional[int], str, int]]:
+        """Split lines as add_transaction takes them; empty if not split."""
+        return [(r["category_id"], r["memo"] or "", r["amount_cents"])
+                for r in self.conn.execute(
+                    "SELECT * FROM splits WHERE transaction_id = ? ORDER BY id",
+                    (transaction_id,))]
 
     def set_status(self, transaction_id: int, status: str) -> None:
         if status not in ("n", "c", "r"):
@@ -274,10 +307,13 @@ class Repository:
     def update_transaction(self, transaction_id: int, date_iso: str,
                           payee_text: str, amount_cents: int,
                           category_id: Optional[int], memo: str = "",
-                          replace_splits: bool = False) -> None:
+                          replace_splits: bool = False,
+                          splits: Optional[list[tuple[Optional[int], str, int]]] = None,
+                          ) -> None:
         """Edit a plain transaction (not transfers or investment trades).
         A split transaction keeps its split lines, and so its amount, unless
-        replace_splits is set: then category_id applies to the whole amount."""
+        new splits are given (see add_transaction) or replace_splits is set:
+        then category_id applies to the whole amount."""
         check_cents(amount_cents)
         check_iso_date(date_iso, "transaction date")
         row = self.conn.execute(
@@ -289,11 +325,14 @@ class Repository:
             raise ValueError("transaction not found")
         if row["transfer_account_id"] is not None or row["security_id"] is not None:
             raise ValueError("transfers and investment trades cannot be edited here")
+        if splits:
+            self._check_splits(splits, amount_cents)
+            replace_splits, category_id = True, None
         if row["is_split"] and not replace_splits:
             if amount_cents != row["amount_cents"]:
                 raise ValueError(
                     "the amount of a split transaction cannot be changed. "
-                    "Choose a single category to replace the split.")
+                    "Change the split lines, or choose a single category.")
             category_id = None
         payee_text = payee_text.strip()
         try:
@@ -301,6 +340,7 @@ class Repository:
                 self.conn.execute(
                     "DELETE FROM splits WHERE transaction_id = ?",
                     (transaction_id,))
+                self._insert_splits(transaction_id, splits)
             payee_id = None
             if payee_text:
                 payee_id = self.find_or_create_payee(
@@ -541,9 +581,11 @@ class Repository:
         # positive credit balance (money owed to you) is an asset.
         # Securities count at their latest price. Archived accounts are
         # included here AND in the net-worth history series, consistently.
+        # What is owed on loans counts as debt, unless an account holds it.
         return (sum(self.account_balance(acct["id"])
                     for acct in self.accounts(include_archived=True))
-                + self.securities_value())
+                + self.securities_value()
+                - loan_debt(self.conn))
 
 
 def today_iso() -> str:

@@ -1,11 +1,15 @@
-# Argent — V0.18.0
+# Argent — V0.19.0
 
 Argent — a personal finance manager for macOS, modelled on Microsoft Money Plus Sunset.
 
 ## What Argent does
-- Accounts: checking, savings, credit card (create/delete, opening balances)
+- Accounts: checking, savings, credit card, cash, investment, asset and
+  liability (create, close, delete, opening balances)
+- Opens Microsoft Money files (File → Open Microsoft Money File…): `.mny` with
+  or without a password, and uncompressed `.mbf` backups, into a new file
 - Transaction register with running balance (Money-style Deposit/Withdrawal columns)
 - Two-level categories (Income/Expenses, seeded with common defaults)
+- Split transactions over several categories
 - Payee memory: reuses the last category used for the same payee (auto-categorization)
 - Cleared/reconciled status marks (C/R)
 - Single-file SQLite database (`.money` document, money stored as integer cents)
@@ -17,7 +21,10 @@ Argent — a personal finance manager for macOS, modelled on Microsoft Money Plu
   - Spending by Category: pie chart + table for a chosen month
   - Cash Flow by Month: income vs expenses bar chart per month for a chosen year
   - Net Worth Over Time: line chart for the last 6/12/24 months
-  (transfers excluded from spending and cash flow; credit balances subtracted in net worth)
+  - reports of your own: period, accounts, categories and grouping, saved in
+    the file; every report exports as CSV
+  (transfers excluded from spending and cash flow; credit balances and loans
+  subtracted in net worth)
 - Import (File → Import…): QIF, OFX/QFX bank statements and CSV with:
   - live preview of parsed transactions before import
   - CSV column-mapping guessed from the names or the contents, header on/off,
@@ -31,7 +38,7 @@ Argent — a personal finance manager for macOS, modelled on Microsoft Money Plu
 - Investing (Investing → Portfolio…):
   - investment accounts alongside banking accounts
   - buy / sell / dividend recording with fees; cash impact reflected in the register
-  - holdings with average cost basis, market value, unrealized and realized
+  - holdings with cost basis (weighted average, or first in first out), market value, unrealized and realized
     gain/loss, and dividend totals
   - price update: single manual price or a prices CSV (symbol,date,price)
   - price history chart per security
@@ -41,7 +48,9 @@ Argent — a personal finance manager for macOS, modelled on Microsoft Money Plu
   statement's ending balance shows live; finishing marks them reconciled (R)
 - Transfers: pick "Transfer to <account>" in the entry form and Add creates
   linked transactions in both accounts (excluded from spending/cash flow)
-- Bills & Deposits (Bills → Bills & Deposits…): recurring monthly items with
+- Bills & Deposits (Bills → Bills & Deposits…): recurring items, from
+  daily to every other year, once, or until an end date; amounts that vary, with an
+  estimate from past payments; automatic entry; transfers; editing;
   due dates, a 45-day upcoming view that keeps missed items as overdue, Pay Now (posts to the account with the
   bill's category), skip or delete; day-of-month clamped for short months
 - Loans (Loans → Loans…):
@@ -50,6 +59,7 @@ Argent — a personal finance manager for macOS, modelled on Microsoft Money Plu
     running balance
   - payment recording with interest-first split; extra toward principal
     shortens the loan
+  - editing the terms; what is owed counts in net worth
   - payments post to a linked account as withdrawals (or track standalone)
   - summary: balance, monthly payment, payments made/remaining,
     interest paid and still to come
@@ -80,6 +90,8 @@ argent/
   __main__.py            entry point
   core/db.py             schema, connection, category seeding
   core/files.py          opening checks, permissions, automatic backups, restore
+  core/jet.py            reads the tables of a Microsoft Money file
+  core/money_import.py   turns them into an Argent file
   core/undo.py           undo by snapshot
   ui/session.py          the running app: open file, lock, errors
   ui/help_window.py      the manual inside the app
@@ -133,6 +145,15 @@ Run the full harness (core unit tests + compile check of every source file):
 
 - `--core` runs only the stdlib unit tests under `tests/` (no Qt needed).
 - `--ui` byte-compiles all sources, catching syntax errors even without PySide6 installed.
+- V0.19.0 the features of Money that were missing. Opens Microsoft Money files
+  directly, passwords included (`core/jet.py`, `core/money_import.py`). Bills
+  of every frequency Money has, once or until a date, with amounts that vary,
+  automatic entry, transfers and editing. Splitting transactions by hand.
+  Share gains by weighted average cost (as before) or first in, first out.
+  Editing loans, and **net worth now subtracts what is owed on them**. Reports
+  of your own, and CSV export. Cash, asset and liability accounts, and closing
+  accounts. Files opened by this version cannot be opened by V0.18 any more.
+  Tests in tests/test_v19.py, test_ui_v19.py and test_money_import.py.
 - V0.18.0 release readiness. Automatic backups: at the first opening of each
   day and whenever Argent closes, with File → Restore from Backup…. Edit →
   Undo for the last ten changes. Damaged, foreign, locked, missing and

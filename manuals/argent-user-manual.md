@@ -6,15 +6,12 @@ menu, every dialog field, every rule the program enforces, a hands-on
 tutorial that takes you from an empty file to a fully set-up, reconciled,
 budgeted money file, and a troubleshooting guide.*
 
-*Written for Argent V0.18.0 — detailed edition 4.*
+*Written for Argent V0.19.0 — detailed edition 5.*
 
-*What this edition adds: a one-page quick start; screenshots of every
-major window (from the app's own offscreen captures); a recipes chapter
-for the awkward real-life cases (refunds, salary increases, annual
-premiums, bounced debit orders, year end); a short chapter for the
-family member who gets the support call; South African bank CSV
-vocabulary; and an honest list of what is deliberately missing (Appendix
-D).*
+*What this edition adds: opening Microsoft Money's own files, splitting a
+transaction, bills of every frequency that can enter themselves, a choice of
+how share gains are worked out, loans in net worth, reports of your own, and
+closed accounts.*
 
 ---
 
@@ -91,13 +88,16 @@ Appendices:
 | Fix a mistake | Right-click the register row → **Edit Transaction…** |
 | Delete a transaction | Right-click the register row → **Delete Transaction** |
 | Move money between accounts | Same form, but pick the other account in the **Transfer** selector |
+| Divide one payment over several categories | Same form, then **Split…** instead of **Add** |
 | Prove I match the bank | **Account → Reconcile Account…** |
 | Bring in bank history | **File → Import…** |
+| Bring in my Microsoft Money file | **File → Open Microsoft Money File…** |
 | Plan my spending | **Budget → View Budget…** |
 | Automate debit orders / salary | **Bills → Bills & Deposits…** |
 | Track a car loan or bond | **Loans → Loans…** |
 | Track shares/unit trusts | **Investing → Portfolio…** (on an investment account) |
 | See the whole picture | **Reports → Reports…** |
+| Put an old account out of sight | **Account → Close Account** |
 | Take back the last change | **Edit → Undo** |
 | Go back to an earlier day | **File → Restore from Backup…** |
 | Make a copy for another disk | **File → Save Backup Copy…** |
@@ -173,7 +173,8 @@ The window is titled **Argent** and divides into three areas.
 
 ### The account tree (left, "Accounts")
 
-A single-column list of every account, sorted by name. Selecting an
+A single-column list of your accounts, sorted by name; closed ones appear
+only if you ask for them (Section 4). Selecting an
 account loads it into the register; the account's name and type appear as
 the big bold heading above the register, and its balance appears in the
 **status bar** at the bottom of the window. When no account is selected
@@ -216,7 +217,9 @@ A single horizontal row of controls, from left to right:
 6. **Transfer** — drop-down: "—" for an ordinary transaction, or another
    account's name (shown as "Transfer to X" / "Transfer from X" to match
    the direction) to record a linked transfer.
-7. **Add** — commits the transaction.
+7. **Split…** — like Add, but first divides the amount over several
+   categories (Section 5).
+8. **Add** — commits the transaction.
 
 If you click **Add** with an account selected but no payee or amount,
 Argent tells you; it never creates half-filled rows.
@@ -225,9 +228,9 @@ Argent tells you; it never creates half-filled rows.
 
 | Menu | Items |
 |---|---|
-| **File** | New File… · Open… · — · New Account… · Delete Account… · — · Import… · — · Save Backup Copy… · Restore from Backup… · — · Quit |
+| **File** | New File… · Open… · Open Microsoft Money File… · — · New Account… · Delete Account… · — · Import… · — · Save Backup Copy… · Restore from Backup… · — · Quit |
 | **Edit** | Undo |
-| **Account** | Reconcile Account… · Clear Reconciliation… |
+| **Account** | Reconcile Account… · Clear Reconciliation… · — · Close Account · Show Closed Accounts |
 | **Bills** | Bills & Deposits… |
 | **Budget** | View Budget… · Categories… |
 | **Investing** | Portfolio… |
@@ -250,14 +253,17 @@ already reflected when you come back.
 
 - **Account name** — any text, but unique. Argent refuses a duplicate
   name (the message names the clash).
-- **Type** — a drop-down of the four account types:
+- **Type** — a drop-down of the account types:
 
   | Type | Use it for | How the balance behaves |
   |---|---|---|
   | **Checking** | Current/cheque account | Positive = money you have |
   | **Savings** | Savings account | Positive = money you have |
   | **Credit** | Credit card | Negative = money you owe; a card in credit (bank owes *you*) shows positive and counts as an asset in net worth |
+  | **Cash** | Your wallet | Positive = money you have |
   | **Investment** | Brokerage/share account | Holds cash + securities; the securities are valued at their latest recorded price |
+  | **Asset** | A house, a car, money lent to someone | What it is worth |
+  | **Liability** | Something you owe that is not in the Loans window | Negative = money you owe |
 
 - **Opening balance** — the balance on the day you *start using Argent*,
   before any transactions are recorded. It can be negative (a credit card
@@ -288,9 +294,18 @@ about it before you confirm:
   with the transfer marking removed.
 
 **Edit → Undo** brings the account back if you change your mind
-(Section 15). If you only want
-an account out of sight while keeping its history, don't delete it — net
-worth includes it as long as it exists.
+(Section 15).
+
+An account that a loan from Microsoft Money keeps its balance in cannot be
+deleted before the loan.
+
+### Closing an account
+
+To put an account out of sight and keep its history, select it and choose
+**Account → Close Account**. It leaves the account list and the drop-downs.
+Its balance still counts in net worth and its transactions in reports, so
+bring the balance to zero first. **Account → Show Closed Accounts** lists the
+closed ones as well; select one and choose **Reopen Account** to bring it back.
 
 ### Working order suggestion
 
@@ -327,6 +342,21 @@ With an account selected, fill the bottom form:
 7. **Add.** The row appears immediately and the running balance, the
    status bar and the account tree update.
 
+### Splitting a transaction
+
+One payment often covers several things: a supermarket slip with food and
+petrol, or a salary with tax taken off. Fill in the form with the whole amount
+and click **Split…** instead of **Add**. Give each part its category, a memo if
+you like, and its amount. **Left to assign** counts down to 0.00, and OK
+accepts the split only when it gets there.
+
+Type the parts the way the total reads: for a withdrawal, a plain amount is
+money spent. A part can be negative, such as a discount on the slip or the
+tax in a salary. Transfers cannot be split.
+
+The register shows **Split** as the category. Reports and budgets count every
+part under its own category.
+
 ### The reconciliation status column ("C")
 
 The **C** column tells you where each transaction stands in the
@@ -352,9 +382,9 @@ plus OK/Cancel. The dialog *stays open* if something is wrong (bad
 amount, impossible date) so you can fix it in place; it closes only when
 the edit is valid.
 
-A transaction imported with split categories shows **Split** in the
-register. Editing it keeps the split lines (and so the amount); choose a
-single category instead to replace them.
+**Split…** next to the category divides the transaction, or opens the parts
+it already has. To undo a split, choose a single category. If you change the
+amount of a split transaction, change its parts to match.
 
 Two kinds of rows cannot be edited here, and Argent tells you so:
 
@@ -738,29 +768,47 @@ whenever you forget the sign conventions.
 
 ## 11. Bills and deposits
 
-**Bills → Bills & Deposits…** tracks recurring monthly items — rent,
-debit orders, insurance, a salary deposit.
+**Bills → Bills & Deposits…** tracks everything that repeats — rent, debit
+orders, insurance, a salary deposit, a monthly transfer to savings.
 
 ![The Bills & Deposits window](../screenshots/07-bills.png)
 
 ### Creating one: **New Bill / Deposit…**
 
-A short sequence of prompts:
+| Field | Meaning |
+|---|---|
+| **Name**, **Payee** | Leave the payee empty if it is the same as the name |
+| **Type** | *Bill* takes money out, *deposit* puts money in |
+| **Amount** | A positive number, and next to it whether it varies (below) |
+| **How often** | Only once, daily, weekly, every other week, twice a month, every four weeks, monthly, every other month, every three or four months, twice a year, yearly, every other year |
+| **Next due** | The next date; the later ones follow from it |
+| **Last one on or before** | Tick it for a bill that ends |
+| **Account** | Where it posts |
+| **Transfer to or from** | Another account of yours, for a transfer |
+| **Category** | Applied to the posted transactions, which also feeds your budget Actuals |
+| **Enter it for me** | See *Automatic entry* |
 
-1. **Kind** — *bill* (takes money out) or *deposit* (puts money in).
-2. **Payee** — who charges/pays you.
-3. **Amount** — positive number.
-4. **Day of the month** — 1–31. If the day doesn't exist in a month
-   (31st in a 30-day month), it falls on that month's last day
-   automatically.
-5. **Account** — where it posts (or "none" to track without posting —
-   see below).
-6. **Category** — optional, applied to the posted transactions, which
-   also feeds your budget Actuals automatically.
+A day that a month does not have (the 31st, say) falls on that month's last
+day. *Twice a month* means the day you give and the one 15 days from it.
 
-The list shows each active bill with columns: **Due** (next due date),
-**In** (days away), **Name**, **Payee**, **Account**, **Amount**. The
-window shows the next 45 days of upcoming occurrences.
+**Amounts that vary.** For a water bill, choose *Varies*. Argent then asks for
+the actual amount when you pay it. The amount in the list is the one you
+typed, or, if you choose *estimate*, the average of the last payments (1 to
+12, as you choose).
+
+**Automatic entry.** Tick **Enter it for me** for a debit order that always
+goes off. Argent enters it by itself the given number of days before it is
+due, when it opens and every hour while it is open, and says so in the
+status bar. Occurrences it missed while it was closed are entered too, on their own
+dates. **Edit → Undo** takes them back. A bill that varies is entered with
+its expected amount.
+
+### Changing one
+
+Select it and click **Edit Selected…**, or double-click it. What was already
+paid stays as it is. A new date or frequency applies from the next
+occurrence. To see bills that are further away, or that have ended, choose
+**All bills** at the top right; the list otherwise covers the next 45 days.
 
 ### Due-date semantics (important)
 
@@ -771,16 +819,16 @@ window shows the next 45 days of upcoming occurrences.
   History stays truthful — last month's debit order lands on the first of
   last month even if you clicked on the ninth.
 - **A paid occurrence cannot be paid twice.** After posting, the item's
-  next due advances a month, and paying *that* posted occurrence again is
+  next due moves on, and paying *that* posted occurrence again is
   refused with "bill is due 2027-01-05, not 2026-12-05"-style messages.
   This guard is deliberate: a double-posted debit order is exactly the
   silent corruption a finance app must never allow.
 - **Skip Selected** advances one occurrence without posting (use when a
-  debit order bounced or was waived this month). Skipping is reversible
+  debit order bounced or was waived). Skipping is reversible
   in spirit — the item simply rolls forward.
 - Selecting several items and pressing **Pay Selected** posts them all,
   continuing past failures, and summarises what posted and what didn't.
-- Inactive bills refuse to post; deleting a bill removes the reminder —
+- Deleting a bill removes the reminder —
   its already-posted transactions are ordinary rows and stay.
 - A bill with **no account** is tracked (it appears in the list) but
   cannot post — assign an account when you want it writing transactions.
@@ -808,7 +856,7 @@ a home loan with fixed term.
   year. Internally it's divided by 12 for the monthly rate.
 - **Term** — months (60 = five years).
 - **Start date** — when the first period begins.
-- **Post payments to account** — optional; if set, each recorded payment
+- **Pay from account** — optional; if set, each recorded payment
   also writes a withdrawal transaction (memo "Loan payment #n") so your
   bank balance reflects it.
 
@@ -819,6 +867,22 @@ a loan shows:
   interest paid and interest still to come;
 - the **remaining schedule** — payment number, due date, payment,
   interest, principal, declining balance, one row per upcoming month.
+
+**Edit Loan…** changes any of these, for example when the interest rate moves.
+Payments already recorded keep their interest and principal; the schedule is
+worked out again from the balance.
+
+### Loans and net worth
+
+What you still owe on every loan is subtracted from net worth, from one month
+before the first payment. So recording a payment lowers net worth only by its
+interest. Versions before V0.19 left loans out, so your net worth is lower
+now than it was there. If you also keep the same debt in a credit card or
+liability account, it would count twice: keep it in one place.
+
+A loan brought over from a Microsoft Money file has an account of its own
+that holds the balance. It counts there, once, and a payment appears as a
+transfer to that account plus the interest.
 
 ### How the numbers work
 
@@ -924,18 +988,36 @@ holdings and reports).
 Per security: units held, average cost basis, current market value,
 **unrealized** gain/loss (would you win or lose if you sold now) and
 **realized** gain/loss (what you actually banked on past sells). Each
-gain/loss column colours red independently when negative. Average cost
-basis is the weighted average of your buys. Tax rules, and other programs,
-may use another method (such as first in, first out), so gains can differ.
+gain/loss column colours red independently when negative.
+
+### How gains are worked out
+
+When you sell part of a holding, its cost depends on which units you count as
+sold. **Share gains**, at the top right of the Portfolio window, offers both
+usual methods:
+
+- **Weighted average cost** — every unit costs the average of what you paid.
+  This is how a new file starts, and how earlier versions worked.
+- **First in, first out** — the oldest units are sold first, at what they
+  cost.
+
+Example: you buy 10 at R100 and later 10 at R200, then sell 10 at R300. By
+average cost (R150) the gain is R1,500; by first in, first out it is R2,000.
+The units you keep make up the difference when you sell them.
+
+The choice applies to the whole file, past sales included, and changes
+nothing else: you can switch back and forth. First in, first out is counted in each
+account separately. Ask which method your tax authority accepts.
 
 **Net worth** (Section 14) automatically includes the market value of all
-holdings at latest prices, in every account, archived or not.
+holdings at latest prices, in every account, closed or not.
 
 ---
 
 ## 14. Reports
 
-**Reports → Reports…** — three reports, each with a **chart tab** and a
+**Reports → Reports…** — three standard reports and those you make
+yourself, each with a **chart tab** and a
 **data tab** (the raw numbers). Parameter pickers adapt per report:
 month+year for spending, year for cash flow, and month ranges
 ("Last 6 / 12 / 24 months") for net worth.
@@ -945,7 +1027,7 @@ month+year for spending, year for cash flow, and month ranges
 ![Spending by Category report](../screenshots/03-spending-by-category.png)
 
 - **What it answers:** where did the money go?
-- **Parameters:** month (or whole year).
+- **Parameters:** month.
 - **Rules:** transfers and income are excluded; refunds reduce their
   category's total.
   Uncategorised withdrawals are gathered into an **"Uncategorized"**
@@ -974,11 +1056,29 @@ month+year for spending, year for cash flow, and month ranges
 - **Rules:** month-end snapshots at **real calendar month ends**
   (not "day 31 of a 30-day month"); all accounts signed (credit-card
   debt subtracts, a card in credit adds); **plus** securities at latest
-  price; archived accounts included — consistently with what the
-  "now" figure shows.
+  price, **minus** what is owed on loans (Section 12). Closed accounts are
+  included.
 - **Data tab:** Month | Net Worth.
 - Negative net worth is charted properly (the axis follows the data
   below zero).
+
+### Reports of your own
+
+**New…** makes a report the way you want it and keeps it in the list:
+
+- **Shows** — spending, cash flow or net worth;
+- **Period** — this or last month or year, the last 6, 12 or 24 months, which
+  move along with the calendar, or fixed dates of your own;
+- **One line for each** (spending) — subcategory, main category or payee;
+- **Only these accounts**, **Only these categories** — tick what to include. Tick nothing to
+  include everything. A category brings its subcategories along. A net worth
+  report on some accounts leaves out the loans of the Loans window.
+
+**Edit…** and **Delete…** work on your own reports; the standard three always
+stay.
+
+**Export as CSV…** saves the table of any report as a file that a spreadsheet
+opens.
 
 All figures derive from the same integer-cents store as the register —
 a report can never disagree with the register by a rounding cent.
@@ -1104,7 +1204,7 @@ workflow, adapted.
 
 1. **Bills → Bills & Deposits…** — reconcile the reminder list against
    reality: **Pay** what went off, **Skip** what didn't (bounced debit
-   orders happen), **New** for anything new (insurance repriced).
+   orders happen), **Edit** what changed (insurance repriced), **New** for anything new.
 2. **File → Import…** the final statement of the month.
 3. **Account → Reconcile Account…** for each active account: statement
    balance in, Check All, untick strays, difference **0.00**, Finish.
@@ -1122,9 +1222,8 @@ workflow, adapted.
 
 ### Yearly
 
-- Annual subscriptions/policies: create bills for them even though
-  they fire once a year — the day-of-month reminder keeps them from
-  surprising you.
+- Annual subscriptions/policies: create yearly bills for them, so they
+  do not surprise you.
 - Re-read Insurance and Bank Charges categories for creep; prune the
   category tree of things you never use.
 - Archive old statement files; keep the `.money` backups forever
@@ -1159,34 +1258,19 @@ saving rate on the Cash Flow report.
 
 ### A salary increase
 
-**Delete the old salary bill and create a new one** with the new
-amount (there is no edit-a-bill command; see Appendix D).
-
-The day it takes effect is the natural moment: the old bill's last
-posted occurrence stays in history (true at the old salary); the new
-bill takes over from the next occurrence. Don't edit historical
-transactions — the history was correct at the time.
+**Edit the salary deposit** and change its amount (Section 11). What was
+already posted keeps the old amount, which was correct at the time.
 
 ### An annual premium (insurance, licences, school fees paid yearly)
 
-Bills recur **monthly** — an annual item as a bill would demand payment
-every month. Two workable patterns:
-
-- **Instalments (recommended if you pay monthly anyway):** create the
-  bill with the monthly instalment the insurer collects. If they
-  collect one big debit once a year, this doesn't apply — use the
-  next option.
-- **Manual, once a year:** don't create a bill. Record the transaction
-  when it happens (or import it), categorised properly. Put the month
-  it falls due into your **monthly rhythm** step 6 (make a note in the
-  category name if you like: *Home : Insurance — Nov*). The spending
-  report will show the spike in that month, which is honest.
+Create the bill with **How often** set to *Yearly* and the next date it falls
+due. It appears in the list 45 days ahead; **All bills** shows it all year.
+The spending report will show the spike in that month, which is honest.
 
 ### The bank changes the debit order date
 
-**Delete the bill; recreate it with the new day-of-month.** The already
-posted occurrences are ordinary transactions and stay. (Again: no
-edit command — see Appendix D.)
+**Edit the bill** and set **Next due** to the new date. The occurrences
+already posted are ordinary transactions and stay.
 
 ### A debit order bounced / was reversed
 
@@ -1199,8 +1283,7 @@ Two sub-cases:
   perspective, but the money is back in your account and the register
   is the truth.)
 - **You skip it on purpose this month:** select the bill → **Skip
-  Selected**. The due date rolls forward one month and no transaction
-  is written.
+  Selected**. The due date rolls forward and no transaction is written.
 
 ### Correcting a categorisation mistake in old history
 
@@ -1228,8 +1311,8 @@ boundary:
 The `.money` file is a plain SQLite database (Appendix C) — any
 accountant (or you) can open it read-only with any SQLite tool and see
 every transaction. The Reports window's data tabs (Category | Amount,
-Month | Income | Expenses | Net, Month | Net Worth) can be transcribed
-directly into a spreadsheet.
+Month | Income | Expenses | Net, Month | Net Worth) can be saved for a
+spreadsheet with **Export as CSV…**.
 
 ---
 
@@ -1291,60 +1374,69 @@ reading here saves an hour of guessing on the phone.
 
 ## 20. Moving from Microsoft Money
 
-If your history lives in Money (any version, including Plus Sunset),
-the road into Argent runs through QIF.
+Argent reads Money's own files, so Money does not need to be installed.
 
-### Exporting from Money
+### Bringing over a Money file
 
-In Money: **File → Export**, choose *Loose QIF*, pick the account and
-the date range, and save the file. Repeat per account. Money's QIF
-carries dates, amounts, payees, memos, categories and — importantly —
-transfers marked as `[Other Account]`.
+1. Copy your `.mny` file to the Mac.
+2. **File → Open Microsoft Money File…** and choose it. If it has a password,
+   Argent asks for it.
+3. Choose a name for the new Argent file. Argent fills it, opens it and tells
+   you what came over and what needs your attention.
 
-### Importing into Argent
+The Money file is only read, never changed. Argent was tested with files of
+Money 2001, 2002, 2004, 2005 and Plus (2008, Sunset). An `.mbf` backup works if it is not
+compressed; otherwise restore it in Money first and use the `.mny` file.
 
-Per account, in date order:
+### What comes over
 
-1. **Create the account first** with an opening balance of `0.00` —
-   the QIF history *is* the balance history.
-2. Create every account that transfers reference **before** importing
-   a file that contains `[Their]` markers (Section 6): transfers are
-   linked to accounts by name, and a missing name refuses the import
-   with the account's name in the message.
-3. **File → Import…**, choose the account, pick the QIF, choose the
-   day/month date order (Money exports US-style `m/d/yyyy` unless you
-   changed it — check one date in the preview!), leave dedup on, Import.
-4. Repeat for each account. Re-imports are safe (dedup).
+- **Accounts** with their opening balances and closed accounts as closed. An
+  investment account and its cash account become one account.
+- **Transactions** with payees, memos, numbers (in the memo), cleared and
+  reconciled marks, splits and transfers. Void ones come over as 0.00.
+  A transfer inside a split becomes a transfer of its own.
+- **Categories**, in place of the starter tree.
+- **Investments**: securities you traded, trades, dividends and prices. Share
+  counts are Money's, which already include share splits.
+- **Loans** with monthly payments, and the payments made so far.
+- **Bills and deposits**. None of them enters itself until you turn that on. In an
+  old file they are long overdue: delete the ones you no longer need, and
+  edit the next due date of the others.
 
-### Category mapping
+Argent compares each account's balance with the Money file and names any
+account where they differ. Check a few balances and holdings in Money
+yourself before you rely on the new file.
 
-Money categories import by name against your tree (`Parent : Child`).
-Two notes:
+### What does not
 
-- match names before you import: if Money says `Dining` and Argent says
-  `Food : Dining Out`, either rename in Budget → Categories… first, or
-  accept an "Uncategorized" slice and fix rows afterwards;
-- the starter tree (Appendix A) is deliberately close to Money's
-  defaults, so most names line up.
+- Budgets, Money's saved reports, attachments and online settings.
+- Employee stock options. Argent names the ones it left out.
+- Scheduled investment purchases, and scheduled payments of a loan: record
+  those in the Loans window.
+- The categories of a *scheduled* transaction that is split; it comes over
+  with its total.
+- Several currencies: amounts come over unconverted, with a warning.
 
-### What will not carry over
+### If the file cannot be read
 
-- **Investment prices:** trades come across if your QIF includes
-  investment accounts (units/price in Money's Invst format — Argent
-  refuses unsupported QIF types rather than guessing); prices you
-  re-enter via Update Prices.
-- **Loans:** re-create them in Loans → Loans… with the original terms;
-  record the payments already made, or simply record the balance going
-  forward from today (enter one "payment" of the current balance if you
-  want it closed to schedule from here).
-- **Bills:** re-create the recurring reminders; a few minutes each.
+Export from Money instead: **File → Export**, *Loose QIF*, one account at a
+time. Then, in Argent:
+
+1. **Create every account first**, with an opening balance of `0.00` — the
+   QIF history *is* the balance history. Transfers name their other account
+   as `[Name]`, and an account that is missing refuses the import.
+2. **File → Import…**, choose the account and the QIF file, and check the date
+   order in the preview (Money exports US-style `m/d/yyyy` unless you changed
+   it). Leave dedup on.
+3. Repeat for each account. Categories are matched by name (`Parent : Child`).
+
+Investments, loans and bills do not come over this way; enter them by hand.
 
 ### Splitting the difference (the honest advice)
 
 You do not need ten years of history in Argent. Two good options:
 
-- **Full import** — everything above, worth it if you genuinely query
-  history.
+- **Everything** — bring over the Money file as above.
 - **Fresh start** — create accounts with *today's* opening balances,
   reconcile the first statement, and let the old Money file sit
   untouched as an archive. Most people choose this after seeing how
@@ -1522,8 +1614,8 @@ Create an **Investment** account `Broker`, opening balance `20,000.00`
    (+R325.00) appear in its own column, coloured independently.
 
 Check **Reports → Net Worth**: the broker's market value is in, the
-credit card subtracts, the remaining car loan balance is *not* (a loan
-is tracked in the Loans window, not as an account).
+credit card subtracts, and so does whatever is still owed on loans (the
+car loan was paid off in Step 8).
 
 ### Step 10 — Read your position
 
@@ -1640,6 +1732,9 @@ to R.
 They migrate on open (tables/columns added). Back up first anyway;
 never edit a `.money` file with another tool.
 
+**Why is my net worth lower after the update to V0.19?**
+Because what you owe on loans now counts (Section 12).
+
 **Can I have more than two category levels?**
 No — Money had two (parent and child), and Argent matches. Use the
 payee/memo for finer detail.
@@ -1656,23 +1751,24 @@ bug: run the suite and report it.
 
 | Term | Meaning |
 |---|---|
-| **Account** | A pot of money: checking, savings, credit or investment |
+| **Account** | A pot of money, or something you own or owe |
 | **Opening balance** | The account's balance the day you start using Argent |
 | **Register** | The transaction grid for one account |
 | **Payee** | The counterparty on a transaction; remembered with its last category |
 | **Category** | Two-level income/expense classification (`Food : Groceries`) |
-| **Split** | Dividing one transaction across categories (a category may hold split history) |
+| **Split** | Dividing one transaction across categories (Section 5) |
 | **Transfer** | Money moving between your accounts; two linked legs; never income/expense |
 | **Cleared (C)** | Seen on a statement; statement not yet balanced |
 | **Reconciled (R)** | Proven against a finished statement |
 | **Reconciliation** | The monthly matching exercise against the bank statement |
-| **Bill / Deposit** | A recurring monthly reminder that posts a transaction |
-| **Occurrence** | One month's instance of a bill/deposit |
+| **Bill / Deposit** | A repeating item that posts a transaction |
+| **Occurrence** | One due date of a bill/deposit |
 | **Amortization** | A loan paying interest-first, principal rest, balance declining to zero |
 | **Average cost basis** | Weighted-average purchase cost of a holding |
+| **First in, first out** | Counting the oldest units as sold first |
 | **Unrealized gain/loss** | What a holding would gain/lose if sold at the latest price |
 | **Realized gain/loss** | Gain/loss actually banked on past sells |
-| **Net worth** | All account balances (signed) + securities at latest price |
+| **Net worth** | All account balances (signed) + securities at latest price − what is owed on loans |
 | **Variance** | Budget vs actual: expenses budget−actual, income actual−budget |
 | **Dedup** | The import guard that skips rows exactly matching existing transactions |
 | **Atomic** | All-or-nothing: an operation either fully happens or not at all |
@@ -1740,7 +1836,8 @@ finance app; each has a regression test.
 |---|---|
 | Duplicate account name | Two accounts with the same name would make transfer targets ambiguous |
 | Empty account name | |
-| Invalid account type | Only the four types exist |
+| Invalid account type | Only the types in Section 4 exist |
+| Deleting an account that holds the balance of a loan from Money | The loan would lose what is owed |
 | Deleting an account | Allowed, but warns first: transactions go with it; loans/bills detach and survive; transfer legs in *other* accounts survive as plain rows |
 
 ### Transactions
@@ -1749,6 +1846,7 @@ finance app; each has a regression test.
 |---|---|
 | Invalid date (`2026-02-30`, `20260115`, `2026-W03-1`) | Every report compares ISO date strings; a malformed date silently poisons months |
 | Non-integer cents | Money is stored as exact integer cents; floats would drift |
+| Split parts that do not add up to the transaction | Reports would disagree with the register |
 | Invalid status (only blank/C/R allowed) | Status drives reconciliation math |
 | Editing a transfer leg | One side would silently disagree with the other |
 | Editing an investment trade | Holdings/gains are derived from trades |
@@ -1779,7 +1877,8 @@ finance app; each has a regression test.
 |---|---|
 | Posting an occurrence that was already paid | The double-posted debit order — the classic silent corruption |
 | Posting at any date other than the next due date | `last_posted` must never regress, or occurrences get skipped |
-| Posting an inactive bill | Deactivated means deactivated |
+| Posting a bill that has ended | Nothing is due any more |
+| Automatic entry without an account; a transfer to the same account; an end before the due date | It could never post correctly |
 | Bill with no account | Nothing to post to |
 | Day-of-month outside 1–31 | Clamped to month ends when the day doesn't exist |
 
@@ -1791,6 +1890,7 @@ finance app; each has a regression test.
 | Payment larger than payoff | **Capped at the exact payoff** (interest + balance): the excess would otherwise vanish from the account with no record |
 | Payment on a paid-off loan | Nothing left to pay |
 | Negative principal/rate/term | Nonsense input |
+| Lowering the principal below what was already paid off | The balance would be negative |
 | Impossible start date | Dates, above |
 | Unknown loan id | APIs refuse rather than silently doing nothing |
 
@@ -1798,7 +1898,7 @@ finance app; each has a regression test.
 
 | Refusal | Why |
 |---|---|
-| Selling more units than held (per account, on the sale date), or deleting a buy that was sold | Negative holdings would poison average-cost basis forever |
+| Selling more units than held (per account, on the sale date), or deleting a buy that was sold | Negative holdings would poison the cost basis forever |
 | Zero/negative units or price; negative fee | Trades must be real |
 | Negative price on manual update | A negative valuation breaks net worth |
 | Prices CSV: malformed first data row | Treated as an error, not silently skipped as a "header" |
@@ -1842,7 +1942,7 @@ would still be trivially recoverable.
 
 | Table | Holds |
 |---|---|
-| `accounts` | name, type (checking/savings/credit/investment), opening balance, archived flag |
+| `accounts` | name, type, opening balance, archived flag |
 | `transactions` | the register: date, payee, memo, status (n/c/r), **signed integer cents**, category, transfer links, security/units/trade-kind for investments |
 | `categories` | two-level tree, income flag |
 | `payees` | names + last-category memory |
@@ -1851,7 +1951,9 @@ would still be trivially recoverable.
 | `securities` | symbols |
 | `prices` | one price per security per date (cents, with a fraction where the quote has one) |
 | `loans`, `loan_payments` | loan terms and the payments actually made |
-| `bills` | recurring reminders, day-of-month, last-posted date |
+| `bills` | recurring items: frequency, dates, automatic entry, last-posted date |
+| `saved_reports` | the reports you made |
+| `settings` | choices kept in the file, such as how share gains are worked out |
 
 ### The invariants the schema itself enforces
 
@@ -1869,8 +1971,8 @@ would still be trivially recoverable.
 
 Opening an older file with a newer Argent adds whatever tables/columns
 the new version needs, automatically, on open — the original V0.1 files
-still open in V0.15. The reverse direction is not guaranteed: after
-using a new version, don't go back (and you have backups — Section 15).
+still open today. There is no way back: V0.18 refuses a file that V0.19
+has opened (and you have backups — Section 15).
 
 ### Looking inside (optional, safe if read-only)
 
@@ -1897,10 +1999,8 @@ is a deliberate decision at the time of writing, not an oversight.)
 | Not in Argent | Workaround / rationale |
 |---|---|
 | **Register search or filter** | Scroll, or narrow by date via a report's data tab. (Planned for a future version.) |
-| **Creating splits by hand** | Splits arrive through QIF import and count in reports and budgets, but no window creates them yet; assign one category per transaction meanwhile. |
-| **Editing a bill or loan** | Delete and recreate — a few seconds, and history stays honest. |
-| **Account archiving** | An `archived` flag exists in the file, but no menu command yet; keep old accounts (net worth includes them) or delete them (Section 4). |
-| **Report export / printing** | The data tabs transcribe directly; the whole `.money` file is readable by any SQLite tool (Appendix C). |
+| **Printing reports** | Export as CSV and print from a spreadsheet. |
+| **Recording a share split** | There is no command for it. Sell all units and buy the new number back at the new price; the gain up to then then counts as realized. |
 | **Automatic price downloads** | Paste or type month-end prices (Section 13); no internet, ever — by design. |
 | **Multi-currency** | One file, one currency; one file per currency if you truly need both. |
 | **Password / encryption on the file** | The file is unencrypted by design (recoverable forever); protect it with FileVault, as you protect everything else on the Mac. |

@@ -41,6 +41,23 @@ def _add_months(d: date, n: int) -> date:
     return date(y, m, day)
 
 
+def loan_debt(conn: sqlite3.Connection, as_of: Optional[str] = None) -> int:
+    """What is still owed on all loans, now or at the end of a day. A loan
+    counts from a month before its first payment. Loans whose balance is in an
+    account of their own are left out: that account already counts."""
+    total = 0
+    for loan in conn.execute(
+            "SELECT * FROM loans WHERE debt_account_id IS NULL").fetchall():
+        if as_of is not None and as_of < _add_months(
+                date.fromisoformat(loan["start_date"]), -1).isoformat():
+            continue
+        total += loan["principal_cents"] - conn.execute(
+            "SELECT COALESCE(SUM(principal_cents), 0) FROM loan_payments "
+            "WHERE loan_id = ? AND (? IS NULL OR date <= ?)",
+            (loan["id"], as_of, as_of)).fetchone()[0]
+    return total
+
+
 class Loans:
     def __init__(self, conn: sqlite3.Connection):
         self.conn = conn
@@ -49,7 +66,46 @@ class Loans:
 
     def add_loan(self, name: str, principal_cents: int, annual_rate: float,
                  term_months: int, start_date: str,
-                 account_id: Optional[int] = None) -> int:
+                 account_id: Optional[int] = None,
+                 debt_account_id: Optional[int] = None,
+                 interest_category_id: Optional[int] = None) -> int:
+        """debt_account_id is for loans brought in from Microsoft Money: the
+        account that holds what is owed. Payments then move the principal to
+        it and record the interest in interest_category_id."""
+        name = self._check(name, principal_cents, annual_rate, term_months,
+                           start_date)
+        cur = self.conn.execute(
+            """INSERT INTO loans (name, principal_cents, annual_rate,
+               term_months, start_date, account_id, debt_account_id,
+               interest_category_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            (name, principal_cents, annual_rate, term_months,
+             start_date, account_id, debt_account_id, interest_category_id),
+        )
+        self.conn.commit()
+        return cur.lastrowid
+
+    def update_loan(self, loan_id: int, name: str, principal_cents: int,
+                    annual_rate: float, term_months: int, start_date: str,
+                    account_id: Optional[int] = None) -> None:
+        """Change a loan's terms. Payments already recorded keep the split
+        between interest and principal they were recorded with."""
+        name = self._check(name, principal_cents, annual_rate, term_months,
+                           start_date)
+        loan = self._get(loan_id)
+        paid = loan["principal_cents"] - self.balance(loan_id)
+        if loan["debt_account_id"] is None and principal_cents < paid:
+            raise ValueError("the principal is less than what has been paid off")
+        self.conn.execute(
+            """UPDATE loans SET name = ?, principal_cents = ?, annual_rate = ?,
+               term_months = ?, start_date = ?, account_id = ? WHERE id = ?""",
+            (name, principal_cents, annual_rate, term_months, start_date,
+             account_id, loan_id))
+        self.conn.commit()
+
+    @staticmethod
+    def _check(name: str, principal_cents: int, annual_rate: float,
+               term_months: int, start_date: str) -> str:
         if not name.strip():
             raise ValueError("loan name required")
         check_cents(principal_cents, "principal", positive=True)
@@ -58,15 +114,14 @@ class Loans:
         if term_months <= 0:
             raise ValueError("term must be positive")
         check_iso_date(start_date, "loan start date")
-        cur = self.conn.execute(
-            """INSERT INTO loans (name, principal_cents, annual_rate,
-               term_months, start_date, account_id)
-               VALUES (?, ?, ?, ?, ?, ?)""",
-            (name.strip(), principal_cents, annual_rate, term_months,
-             start_date, account_id),
-        )
-        self.conn.commit()
-        return cur.lastrowid
+        return name.strip()
+
+    def _get(self, loan_id: int) -> sqlite3.Row:
+        row = self.conn.execute(
+            "SELECT * FROM loans WHERE id = ?", (loan_id,)).fetchone()
+        if row is None:
+            raise ValueError("loan not found")
+        return row
 
     def loans(self) -> list[sqlite3.Row]:
         return self.conn.execute("SELECT * FROM loans ORDER BY name").fetchall()
@@ -80,11 +135,12 @@ class Loans:
     # ---- Balance --------------------------------------------------------------
 
     def balance(self, loan_id: int) -> int:
-        row = self.conn.execute(
-            "SELECT principal_cents FROM loans WHERE id = ?", (loan_id,)
-        ).fetchone()
-        if row is None:
-            raise ValueError("loan not found")
+        row = self._get(loan_id)
+        if row["debt_account_id"] is not None:
+            return -self.conn.execute(
+                "SELECT start_balance_cents + (SELECT COALESCE(SUM(amount_cents), 0) "
+                "FROM transactions WHERE account_id = accounts.id) "
+                "FROM accounts WHERE id = ?", (row["debt_account_id"],)).fetchone()[0]
         paid = self.conn.execute(
             "SELECT COALESCE(SUM(principal_cents), 0) AS s "
             "FROM loan_payments WHERE loan_id = ?",
@@ -98,11 +154,7 @@ class Loans:
         """Remaining amortization schedule: one row per upcoming payment with
         interest/principal split and remaining balance. Extra principal paid
         earlier shortens the schedule (same payment, term shrinks)."""
-        loan = self.conn.execute(
-            "SELECT * FROM loans WHERE id = ?", (loan_id,)
-        ).fetchone()
-        if loan is None:
-            raise ValueError("loan not found")
+        loan = self._get(loan_id)
         if from_payment is not None and from_payment < 1:
             raise ValueError("from_payment must be positive")
         balance = self.balance(loan_id)
@@ -151,11 +203,7 @@ class Loans:
                        extra_principal_cents: int = 0) -> int:
         """Record a loan payment. Interest is computed on the current balance;
         extra principal shortens the loan. Returns the payment number."""
-        loan = self.conn.execute(
-            "SELECT * FROM loans WHERE id = ?", (loan_id,)
-        ).fetchone()
-        if loan is None:
-            raise ValueError("loan not found")
+        loan = self._get(loan_id)
         check_iso_date(date_iso, "payment date")
         check_cents(amount_cents, "payment amount", positive=True)
         check_cents(extra_principal_cents, "extra principal")
@@ -179,22 +227,41 @@ class Loans:
             "WHERE loan_id = ?",
             (loan_id,),
         ).fetchone()["n"]
-        cur = self.conn.execute(
-            """INSERT INTO loan_payments
-               (loan_id, date, payment_cents, interest_cents,
-                principal_cents, number)
-               VALUES (?, ?, ?, ?, ?, ?)""",
-            (loan_id, date_iso, total,
-             interest, principal, nxt),
-        )
-        # post to the linked account as a withdrawal
-        if loan["account_id"] is not None:
+        try:
             self.conn.execute(
-                """INSERT INTO transactions
-                   (account_id, date, payee_text, memo, status, amount_cents)
-                   VALUES (?, ?, ?, ?, 'c', ?)""",
-                (loan["account_id"], date_iso, loan["name"],
-                 f"Loan payment #{nxt}", -total),
-            )
+                """INSERT INTO loan_payments
+                   (loan_id, date, payment_cents, interest_cents,
+                    principal_cents, number)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (loan_id, date_iso, total, interest, principal, nxt))
+            self._post_payment(loan, date_iso, interest, principal,
+                               f"Loan payment #{nxt}")
+        except Exception:
+            self.conn.rollback()
+            raise
         self.conn.commit()
         return nxt
+
+    def _post_payment(self, loan: sqlite3.Row, date_iso: str, interest: int,
+                      principal: int, memo: str) -> None:
+        account, debt = loan["account_id"], loan["debt_account_id"]
+
+        def post(account_id, cents, category_id=None):
+            self.conn.execute(
+                """INSERT INTO transactions
+                   (account_id, date, payee_text, memo, status, amount_cents,
+                    category_id)
+                   VALUES (?, ?, ?, ?, 'c', ?, ?)""",
+                (account_id, date_iso, loan["name"], memo, cents, category_id))
+
+        if debt is None:
+            if account is not None:
+                post(account, -(interest + principal))
+        elif account is None:
+            post(debt, principal)
+        else:
+            from .repository import Repository
+            Repository(self.conn).add_transfer(
+                account, debt, date_iso, principal, memo=memo, commit=False)
+            if interest:
+                post(account, -interest, loan["interest_category_id"])

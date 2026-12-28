@@ -10,16 +10,20 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import QEvent, QLockFile, QObject, QSettings, QStandardPaths, QTimer
+from PySide6.QtCore import (
+    QEvent, QLockFile, QObject, QSettings, QStandardPaths, Qt, QTimer,
+)
 from PySide6.QtWidgets import (
-    QApplication, QDialog, QDialogButtonBox, QFileDialog, QLabel, QListWidget,
-    QListWidgetItem, QMessageBox, QVBoxLayout,
+    QApplication, QDialog, QDialogButtonBox, QFileDialog, QInputDialog, QLabel,
+    QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QVBoxLayout,
 )
 
-from ..core import files
+from ..core import files, money_import
+from ..core.jet import JetError, JetFile, PasswordError
 
 DEFAULT_FILE = "~/Documents/Argent/argent.money"
 FILE_FILTER = "Argent file (*.money)"
+MONEY_FILTER = "Microsoft Money file or backup (*.mny *.mbf)"
 
 
 class RestoreDialog(QDialog):
@@ -212,6 +216,72 @@ class Session(QObject):
                 f"{path.name} already exists. Choose another name, or use Open to open it.")
             return
         self.open(path, create=True)
+
+    def import_money(self):
+        """Bring a Microsoft Money file into a new Argent file and open it."""
+        source, _ = QFileDialog.getOpenFileName(
+            self.window, "Open Microsoft Money File", "", MONEY_FILTER)
+        if not source:
+            return
+        money = self._read_money(Path(source))
+        if money is None:
+            return
+        name, _ = QFileDialog.getSaveFileName(
+            self.window, "Save as an Argent File",
+            str(self.path.parent / (Path(source).stem + ".money")), FILE_FILTER,
+            options=QFileDialog.DontConfirmOverwrite)
+        if not name:
+            return
+        path = Path(name if name.endswith(".money") else name + ".money")
+        if path.exists():
+            QMessageBox.warning(self.window, "Argent",
+                                f"{path.name} already exists. Choose another name.")
+            return
+        # filled beside its final place, so a failure leaves nothing behind
+        part = path.with_name(f".{path.name}.part")
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            part.unlink(missing_ok=True)
+            conn = files.open_file(part)
+            try:
+                summary = money_import.import_money(money, conn)
+            finally:
+                conn.close()
+            part.rename(path)
+        except Exception as e:  # a damaged file can fail in any way
+            logging.exception("Money import failed")
+            part.unlink(missing_ok=True)
+            QApplication.restoreOverrideCursor()
+            QMessageBox.warning(self.window, "Argent",
+                                f"{Path(source).name} could not be brought over. {e}")
+            return
+        QApplication.restoreOverrideCursor()
+        if not self.open(path):
+            return
+        box = QMessageBox(
+            QMessageBox.Information, "Argent",
+            f"{Path(source).name} is now in {path.name}.\n\n"
+            f"Accounts: {summary.accounts:,}\nTransactions: {summary.transactions:,}\n"
+            f"Securities: {summary.securities:,}\nBills: {summary.bills:,}\n"
+            f"Loans: {summary.loans:,}", parent=self.window)
+        box.setInformativeText("\n\n".join(summary.notes))
+        box.exec()
+
+    def _read_money(self, path: Path) -> Optional[JetFile]:
+        password = ""
+        while True:
+            try:
+                return JetFile(path, password)
+            except PasswordError as e:
+                password, ok = QInputDialog.getText(
+                    self.window, "Open Microsoft Money File",
+                    f"{e}\nPassword:", QLineEdit.Password)
+                if not ok:
+                    return None
+            except (JetError, OSError) as e:
+                QMessageBox.warning(self.window, "Argent",
+                                    f"{path.name} cannot be read. {e}")
+                return None
 
     # ---- Backups ----------------------------------------------------------
 
