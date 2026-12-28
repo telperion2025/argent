@@ -16,7 +16,9 @@ except ImportError:
 
 
 @unittest.skipUnless(HAVE_QT, "PySide6 not installed")
-class TestSession(unittest.TestCase):
+class SessionTestCase(unittest.TestCase):
+    """The running app on a file of its own."""
+
     @classmethod
     def setUpClass(cls):
         from PySide6.QtWidgets import QApplication
@@ -49,6 +51,8 @@ class TestSession(unittest.TestCase):
     def accounts(self):
         return [a["name"] for a in self.session.window.repo.accounts()]
 
+
+class TestSession(SessionTestCase):
     def test_first_start_and_last_file(self):
         win = self.start()
         self.assertIn("New Account", win.title_label.text())

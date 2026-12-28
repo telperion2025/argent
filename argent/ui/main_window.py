@@ -8,11 +8,11 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QDate
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
-    QMainWindow, QSplitter, QTreeWidget, QTreeWidgetItem, QTableView, QHeaderView,
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QDateEdit, QComboBox,
+    QApplication, QMainWindow, QSplitter, QTreeWidget, QTreeWidgetItem, QTableView, QHeaderView,
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QComboBox,
     QPushButton, QMessageBox, QDialog, QFormLayout, QDialogButtonBox, QMenu,
     QFileDialog,
 )
@@ -21,6 +21,7 @@ from .. import __version__
 from ..core import files
 from ..core.db import backup_database, connect
 from ..core.undo import UndoStack
+from ..core.bills import Bills
 from ..core.repository import Repository
 from ..core.importers import _money_to_cents, ImportError_ as ParseError
 from .register_model import RegisterModel, cents_to_str
@@ -32,9 +33,14 @@ from .portfolio_window import PortfolioWindow
 from .loans_window import LoansWindow
 from .reconcile_dialog import ReconcileDialog
 from .bills_window import BillsWindow
+from .split_dialog import SplitDialog
+from .widgets import category_combo, category_label, date_edit, iso_date
 from .help_window import HelpWindow, manual_path
 
-ACCOUNT_TYPE_LABELS = {"checking": "Checking", "savings": "Savings", "credit": "Credit Card", "investment": "Investment"}
+ACCOUNT_TYPE_LABELS = {
+    "checking": "Checking", "savings": "Savings", "credit": "Credit Card",
+    "cash": "Cash", "investment": "Investment",
+    "asset": "Asset (such as a house)", "liability": "Liability (something owed)"}
 
 
 class NewAccountDialog(QDialog):
@@ -82,6 +88,12 @@ class MainWindow(QMainWindow):
         self._build_menu()
         self._build_ui()
         self._reload_accounts()
+        if session is not None:
+            # once the window shows, and again for an app that stays open
+            QTimer.singleShot(0, self, self.enter_bills)
+            self.bill_timer = QTimer(self)
+            self.bill_timer.timeout.connect(self.enter_bills)
+            self.bill_timer.start(60 * 60 * 1000)
 
     # ---- UI construction -------------------------------------------------
 
@@ -93,6 +105,8 @@ class MainWindow(QMainWindow):
             act_open = file_menu.addAction("Open…")
             act_open.setShortcut(QKeySequence.Open)
             act_open.triggered.connect(self.session.open_other)
+            act_money = file_menu.addAction("Open Microsoft Money File…")
+            act_money.triggered.connect(self.session.import_money)
             file_menu.addSeparator()
         act_new_acct = file_menu.addAction("New Account…")
         act_new_acct.triggered.connect(self.new_account)
@@ -121,6 +135,14 @@ class MainWindow(QMainWindow):
         act_recon.triggered.connect(self.reconcile_account)
         act_unrecon = account_menu.addAction("Clear Reconciliation…")
         act_unrecon.triggered.connect(self.clear_reconciliation)
+
+        account_menu.addSeparator()
+        self.act_close = account_menu.addAction("Close Account")
+        self.act_close.triggered.connect(self.close_account)
+        account_menu.aboutToShow.connect(self._update_close_action)
+        self.act_show_closed = account_menu.addAction("Show Closed Accounts")
+        self.act_show_closed.setCheckable(True)
+        self.act_show_closed.toggled.connect(self._reload_accounts)
 
         bills_menu = self.menuBar().addMenu("&Bills")
         act_bills = bills_menu.addAction("Bills & Deposits…")
@@ -186,10 +208,7 @@ class MainWindow(QMainWindow):
 
         # New transaction form
         form = QHBoxLayout()
-        self.date_edit = QDateEdit()
-        self.date_edit.setDisplayFormat("yyyy-MM-dd")
-        self.date_edit.setDate(QDate.currentDate())
-        self.date_edit.setCalendarPopup(True)
+        self.date_edit = date_edit()
         self.payee_edit = QLineEdit()
         self.payee_edit.setPlaceholderText("Payee")
         self.category_combo = QComboBox()
@@ -205,9 +224,19 @@ class MainWindow(QMainWindow):
         self.direction.currentIndexChanged.connect(self._refresh_transfer_labels)
         btn_add = QPushButton("Add")
         btn_add.clicked.connect(self.add_transaction)
+        btn_split = QPushButton("Split…")
+        btn_split.setToolTip("Divide the amount over several categories")
+        btn_split.clicked.connect(self.add_split)
         for w in (self.date_edit, self.payee_edit, self.category_combo,
-                  self.amount_edit, self.direction, self.transfer_combo, btn_add):
+                  self.amount_edit, self.direction, self.transfer_combo,
+                  btn_split, btn_add):
             form.addWidget(w)
+        for combo in (self.category_combo, self.transfer_combo):
+            combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            combo.setMinimumContentsLength(10)  # leave room for the payee
+        self.amount_edit.setMinimumWidth(90)
+        self.payee_edit.setMinimumWidth(150)
+        form.setStretchFactor(self.payee_edit, 1)
         v.addLayout(form)
 
         self.setCentralWidget(splitter)
@@ -289,11 +318,15 @@ class MainWindow(QMainWindow):
     def _reload_accounts(self):
         self.account_tree.clear()
         self._acct_items = {}
-        group = QTreeWidgetItem(self.account_tree, ["Banking"])
+        group = QTreeWidgetItem(self.account_tree, ["Open"])
         group.setFirstColumnSpanned(True)
-        for acct in self.repo.accounts():
+        groups = {0: group}
+        for acct in self.repo.accounts(self.act_show_closed.isChecked()):
+            if acct["archived"] and 1 not in groups:
+                groups[1] = QTreeWidgetItem(self.account_tree, ["Closed"])
+                groups[1].setFirstColumnSpanned(True)
             bal = self.repo.account_balance(acct["id"])
-            item = QTreeWidgetItem(group, [
+            item = QTreeWidgetItem(groups[acct["archived"]], [
                 f"{acct['name']}   ({cents_to_str(bal)})"
             ])
             item.setData(0, Qt.UserRole, acct["id"])
@@ -321,8 +354,7 @@ class MainWindow(QMainWindow):
         self.category_combo.clear()
         self.category_combo.addItem("Uncategorized", None)
         for cat in self.repo.categories():
-            label = (cat["parent_name"] + " : " + cat["name"]) if cat["parent_name"] else cat["name"]
-            self.category_combo.addItem(label, cat["id"])
+            self.category_combo.addItem(category_label(cat), cat["id"])
 
     def _on_account_selected(self):
         items = self.account_tree.selectedItems()
@@ -344,7 +376,10 @@ class MainWindow(QMainWindow):
         bal = cents_to_str(self.repo.account_balance(acct_id))
         self.statusBar().showMessage(f"Balance: {bal}")
 
-    def add_transaction(self):
+    def add_split(self):
+        self.add_transaction(split=True)
+
+    def add_transaction(self, _checked=False, split=False):
         if self.current_account_id is None:
             QMessageBox.information(self, "Argent", "Select an account first.")
             return
@@ -363,6 +398,15 @@ class MainWindow(QMainWindow):
         if self.direction.currentIndex() == 1 and cents < 0:
             cents = -cents
         to_account = self.transfer_combo.currentData()
+        splits = None
+        if split:
+            if to_account is not None:
+                QMessageBox.warning(self, "Argent", "A transfer cannot be split.")
+                return
+            dlg = SplitDialog(self.repo, cents, parent=self)
+            if not dlg.exec():
+                return
+            splits = dlg.splits
         try:
             if to_account is not None and to_account != self.current_account_id:
                 # Honour the Withdrawal/Deposit selector: a withdrawal leaves
@@ -375,7 +419,7 @@ class MainWindow(QMainWindow):
                     self.repo.add_transfer(
                         from_account=from_id,
                         to_account=to_id,
-                        date_iso=self.date_edit.date().toString("yyyy-MM-dd"),
+                        date_iso=iso_date(self.date_edit),
                         amount_cents=abs(cents),
                         memo=payee,
                     )
@@ -388,11 +432,12 @@ class MainWindow(QMainWindow):
                 with self._undoable("Add Transaction"):
                     self.repo.add_transaction(
                         account_id=self.current_account_id,
-                        date_iso=self.date_edit.date().toString("yyyy-MM-dd"),
+                        date_iso=iso_date(self.date_edit),
                         payee_text=payee,
                         amount_cents=cents,
                         category_id=self.category_combo.currentData(),
                         memo="",
+                        splits=splits,
                     )
         except ValueError as e:
             QMessageBox.warning(self, "Argent", str(e))
@@ -460,29 +505,42 @@ class MainWindow(QMainWindow):
         dlg = QDialog(self)
         dlg.setWindowTitle("Edit Transaction")
         form = QFormLayout(dlg)
-        date_edit = QDateEdit()
-        date_edit.setDisplayFormat("yyyy-MM-dd")
-        date_edit.setDate(QDate.fromString(row["date"], "yyyy-MM-dd"))
+        when = date_edit(row["date"])
         payee_edit = QLineEdit(row["payee_text"])
         amount_edit = QLineEdit(f"{row['amount_cents'] / 100:.2f}")
-        category_combo = QComboBox()
-        is_split = self.conn.execute(
-            "SELECT 1 FROM splits WHERE transaction_id = ?", (tx_id,)
-        ).fetchone() is not None
-        if is_split:
-            category_combo.addItem("Split (keep as it is)", "split")
-        category_combo.addItem("Uncategorized", None)
-        for cat in self.repo.categories():
-            label = (cat["parent_name"] + " : " + cat["name"]) if cat["parent_name"] else cat["name"]
-            category_combo.addItem(label, cat["id"])
-        idx = category_combo.findData(
-            "split" if is_split else row["category_id"])
-        category_combo.setCurrentIndex(max(idx, 0))
+        splits = self.repo.splits_of(tx_id)
+        category = category_combo(self.repo, row["category_id"])
+
+        def show_split():
+            if category.itemData(0) != "split":
+                category.insertItem(0, "Split", "split")
+            category.setCurrentIndex(0)
+
+        def edit_split():
+            nonlocal splits
+            try:
+                cents = _money_to_cents(amount_edit.text().strip())
+            except ParseError:
+                QMessageBox.warning(dlg, "Argent", "Amount must be a number.")
+                return
+            lines = splits or [(category.currentData(), "", cents)]
+            split = SplitDialog(self.repo, cents, lines, dlg)
+            if split.exec():
+                splits = split.splits
+                show_split()
+
+        if splits:
+            show_split()
+        btn_split = QPushButton("Split…")
+        btn_split.clicked.connect(edit_split)
+        category_row = QHBoxLayout()
+        category_row.addWidget(category, 1)
+        category_row.addWidget(btn_split)
         memo_edit = QLineEdit(row["memo"] or "")
-        form.addRow("Date:", date_edit)
+        form.addRow("Date:", when)
         form.addRow("Payee:", payee_edit)
         form.addRow("Amount:", amount_edit)
-        form.addRow("Category:", category_combo)
+        form.addRow("Category:", category_row)
         form.addRow("Memo:", memo_edit)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.accepted.connect(dlg.accept)
@@ -494,18 +552,20 @@ class MainWindow(QMainWindow):
             except ParseError:
                 QMessageBox.warning(dlg, "Argent", "Amount must be a number.")
                 continue
-            category = category_combo.currentData()
-            keep_split = category == "split"
+            keep_split = category.currentData() == "split"
+            if keep_split and sum(line[2] for line in splits) != cents:
+                QMessageBox.warning(
+                    dlg, "Argent", "The split lines do not add up to the amount any "
+                    "more. Click Split… to change them, or choose a single category.")
+                continue
             try:
                 with self._undoable("Edit Transaction"):
                     self.repo.update_transaction(
-                        tx_id,
-                        date_edit.date().toString("yyyy-MM-dd"),
-                        payee_edit.text(),
-                        cents,
-                        None if keep_split else category,
+                        tx_id, iso_date(when), payee_edit.text(), cents,
+                        None if keep_split else category.currentData(),
                         memo_edit.text(),
-                        replace_splits=is_split and not keep_split,
+                        replace_splits=True,
+                        splits=splits if keep_split else None,
                     )
             except ValueError as e:
                 QMessageBox.warning(dlg, "Argent", str(e))
@@ -584,6 +644,21 @@ class MainWindow(QMainWindow):
         if self.current_account_id is not None:
             self._on_account_selected()
 
+    def enter_bills(self):
+        """Enter the bills that are set to be entered by themselves."""
+        if QApplication.activeModalWidget() is not None:
+            return  # e.g. the Bills window is open; the next hour will do
+        try:
+            with self._undoable("Automatic Bills"):
+                names = Bills(self.conn).enter_automatic()
+        except (sqlite3.Error, ValueError) as e:
+            self.statusBar().showMessage(f"Bills were not entered: {e}")
+            return
+        if names:
+            self._refresh_all()
+            self.statusBar().showMessage(
+                f"Entered automatically: {', '.join(names)}")
+
     def show_loans(self):
         with self._undoable("Loans Changes"):
             dlg = LoansWindow(self.repo, self)
@@ -605,8 +680,9 @@ class MainWindow(QMainWindow):
             self._on_account_selected()
 
     def show_reports(self):
-        dlg = ReportsWindow(self.repo, self)
-        dlg.exec()
+        with self._undoable("Report Changes"):
+            dlg = ReportsWindow(self.repo, self)
+            dlg.exec()
 
     def show_budget(self):
         with self._undoable("Budget Changes"):
@@ -639,6 +715,27 @@ class MainWindow(QMainWindow):
             self._reload_accounts()
             return
 
+    def _update_close_action(self):
+        row = self.conn.execute("SELECT archived FROM accounts WHERE id = ?",
+                                (self.current_account_id,)).fetchone()
+        self.act_close.setEnabled(row is not None)
+        self.act_close.setText(
+            "Reopen Account" if row and row["archived"] else "Close Account")
+
+    def close_account(self):
+        """Hide the selected account from lists, or bring it back. Its
+        transactions stay and its balance still counts."""
+        acct_id = self.current_account_id
+        if acct_id is None:
+            return
+        archived = self.conn.execute("SELECT archived FROM accounts WHERE id = ?",
+                                     (acct_id,)).fetchone()["archived"]
+        with self._undoable("Reopen Account" if archived else "Close Account"):
+            self.repo.set_archived(acct_id, not archived)
+        if not archived and not self.act_show_closed.isChecked():
+            self._clear_register()
+        self._reload_accounts()
+
     def delete_account(self):
         items = self.account_tree.selectedItems()
         if not items or items[0].data(0, Qt.UserRole) is None:
@@ -650,7 +747,8 @@ class MainWindow(QMainWindow):
             "SELECT COUNT(*) AS n FROM loans WHERE account_id = ?", (acct_id,)
         ).fetchone()["n"]
         bills = self.conn.execute(
-            "SELECT COUNT(*) AS n FROM bills WHERE account_id = ?", (acct_id,)
+            "SELECT COUNT(*) AS n FROM bills "
+            "WHERE account_id = ? OR transfer_account_id = ?", (acct_id, acct_id)
         ).fetchone()["n"]
         warn = ""
         if loans or bills:

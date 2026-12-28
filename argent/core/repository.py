@@ -45,6 +45,12 @@ class Repository:
         self.conn.commit()
         return cur.lastrowid
 
+    def set_archived(self, account_id: int, archived: bool) -> None:
+        """Close an account, which only hides it from lists, or reopen it."""
+        self.conn.execute("UPDATE accounts SET archived = ? WHERE id = ?",
+                          (int(archived), account_id))
+        self.conn.commit()
+
     def delete_account(self, account_id: int) -> None:
         """Delete an account and all its transactions. Loans, bills and
         transfer legs that reference it are detached (kept, unlinked). An

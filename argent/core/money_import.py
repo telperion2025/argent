@@ -22,7 +22,6 @@ from __future__ import annotations
 import sqlite3
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import date
 from typing import Optional
 
 from .bills import Bills
@@ -175,18 +174,21 @@ class _Import:
         waiting = sorted(self.rows["CAT"], key=lambda c: c["nLevel"] or 0)
         used |= {c["hcatParent"] for c in waiting if c["hcat"] in used}
         income = {}
+        # Money files uncategorised amounts under its two roots, which are
+        # therefore left out of category_id
+        parents: dict[int, int] = {}
         names: dict[int, set[str]] = defaultdict(set)
         for c in waiting:
             if c["hcatParent"] is None:
                 income[c["hcat"]] = int((c["szFull"] or "").upper() == "INCOME")
-                self.category_id[c["hcat"]] = roots[income[c["hcat"]]]
+                parents[c["hcat"]] = roots[income[c["hcat"]]]
                 continue
-            if c["hcatParent"] not in self.category_id or (
+            if c["hcatParent"] not in parents or (
                     c.get("fHidden") and c["hcat"] not in used):
                 continue
             income[c["hcat"]] = income[c["hcatParent"]]
-            parent = self.category_id[c["hcatParent"]]
-            self.category_id[c["hcat"]] = self.conn.execute(
+            parent = parents[c["hcatParent"]]
+            parents[c["hcat"]] = self.category_id[c["hcat"]] = self.conn.execute(
                 "INSERT INTO categories (name, parent_id, income) VALUES (?, ?, ?)",
                 (_unique(c["szFull"] or "Category", names[parent]), parent,
                  income[c["hcat"]])).lastrowid

@@ -3,21 +3,114 @@
 from __future__ import annotations
 
 import datetime
+from typing import Optional
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QTableWidget, QTableWidgetItem,
     QPushButton, QMessageBox, QHeaderView, QDialogButtonBox, QFormLayout,
-    QLineEdit, QComboBox, QInputDialog,
+    QLineEdit, QComboBox, QInputDialog, QCheckBox, QSpinBox,
 )
 
-from ..core.bills import Bills
+from ..core.bills import FREQUENCIES, MAX_ESTIMATE, Bills
 from ..core.repository import Repository
 from ..core.importers import _money_to_cents, ImportError_ as ParseError
 from .register_model import cents_to_str
+from .widgets import account_combo, category_combo, date_edit, iso_date, select
 
-COLS = ["Due", "In", "Name", "Payee", "Account", "Amount"]
+COLS = ["Due", "In", "Name", "Payee", "Account", "How Often", "Amount"]
+WITHIN_DAYS = 45
+
+
+class BillDialog(QDialog):
+    """Everything about one bill or deposit."""
+
+    def __init__(self, repo: Repository, bill=None, due: Optional[str] = None,
+                 parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Edit Bill / Deposit" if bill else "New Bill / Deposit")
+        b = dict(bill) if bill else {}
+        form = QFormLayout(self)
+        self.name = QLineEdit(b.get("name", ""))
+        self.kind = QComboBox()
+        self.kind.addItem("Bill (money out)", "bill")
+        self.kind.addItem("Deposit (money in)", "deposit")
+        select(self.kind, b.get("kind"))
+        self.payee = QLineEdit(b.get("payee", ""))
+        self.payee.setPlaceholderText("Same as the name")
+        self.amount = QLineEdit(f"{b['amount_cents'] / 100:.2f}" if b else "")
+        self.varies = QComboBox()
+        self.varies.addItem("The same each time", (0, None))
+        self.varies.addItem("Varies: ask me when I pay it", (1, None))
+        for n in range(1, MAX_ESTIMATE + 1):
+            self.varies.addItem(
+                "Varies: estimate from the last payment" if n == 1 else
+                f"Varies: estimate from the last {n} payments", (1, n))
+        choices = [self.varies.itemData(i) for i in range(self.varies.count())]
+        self.varies.setCurrentIndex(
+            [tuple(c) for c in choices].index((b["varies"], b["estimate_from"]))
+            if b else 0)
+        self.frequency = QComboBox()
+        for key, f in FREQUENCIES.items():
+            self.frequency.addItem(f.label, key)
+        select(self.frequency, b.get("frequency", "monthly"))
+        self.due = date_edit(due or "")
+        self.ends = QCheckBox("Last one on or before")
+        self.end = date_edit(b.get("end_date") or "")
+        self.ends.toggled.connect(self.end.setEnabled)
+        self.end.setEnabled(False)
+        self.ends.setChecked(bool(b.get("end_date")))
+        self.account = account_combo(repo, b.get("account_id"),
+                                     "(none)" if b and not b["account_id"] else "")
+        self.transfer = account_combo(repo, b.get("transfer_account_id"),
+                                      "(not a transfer)")
+        self.category = category_combo(repo, b.get("category_id"), "(none)")
+        self.transfer.currentIndexChanged.connect(
+            lambda: self.category.setEnabled(self.transfer.currentData() is None))
+        self.category.setEnabled(self.transfer.currentData() is None)
+        self.auto = QCheckBox("Enter it for me, this many days before it is due:")
+        self.auto_days = QSpinBox()
+        self.auto_days.setRange(0, 365)
+        self.auto.toggled.connect(self.auto_days.setEnabled)
+        self.auto_days.setEnabled(False)
+        if b.get("auto_days") is not None:
+            self.auto.setChecked(True)
+            self.auto_days.setValue(b["auto_days"])
+        form.addRow("Name:", self.name)
+        form.addRow("Type:", self.kind)
+        form.addRow("Payee:", self.payee)
+        form.addRow("Amount:", self.amount)
+        form.addRow("", self.varies)
+        form.addRow("How often:", self.frequency)
+        form.addRow("Next due:", self.due)
+        form.addRow(self.ends, self.end)
+        form.addRow("Account:", self.account)
+        form.addRow("Transfer to or from:", self.transfer)
+        form.addRow("Category:", self.category)
+        form.addRow(self.auto, self.auto_days)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        form.addRow(buttons)
+
+    def values(self) -> dict:
+        """Arguments for add_bill or update_bill. Raises ParseError."""
+        varies, estimate = self.varies.currentData()
+        name = self.name.text().strip()
+        return {
+            "name": name, "kind": self.kind.currentData(),
+            "payee": self.payee.text().strip() or name,
+            "amount_cents": _money_to_cents(self.amount.text()),
+            "varies": varies, "estimate_from": estimate,
+            "frequency": self.frequency.currentData(),
+            "start_date": iso_date(self.due),
+            "end_date": iso_date(self.end) if self.ends.isChecked() else None,
+            "account_id": self.account.currentData(),
+            "transfer_account_id": self.transfer.currentData(),
+            "category_id": self.category.currentData(),
+            "auto_days": self.auto_days.value() if self.auto.isChecked() else None,
+        }
 
 
 class BillsWindow(QDialog):
@@ -26,27 +119,36 @@ class BillsWindow(QDialog):
         self.repo = repo
         self.bills = Bills(repo.conn)
         self.setWindowTitle("Bills & Deposits")
-        self.resize(720, 480)
+        self.resize(860, 480)
 
         v = QVBoxLayout(self)
         top = QHBoxLayout()
         btn_new = QPushButton("New Bill / Deposit…")
         btn_new.clicked.connect(self.new_bill)
+        btn_edit = QPushButton("Edit Selected…")
+        btn_edit.clicked.connect(self.edit_selected)
         btn_pay = QPushButton("Pay Selected")
         btn_pay.clicked.connect(self.pay_selected)
         btn_skip = QPushButton("Skip Selected")
         btn_skip.clicked.connect(self.skip_selected)
         btn_delete = QPushButton("Delete Selected…")
         btn_delete.clicked.connect(self.delete_selected)
-        for b in (btn_new, btn_pay, btn_skip, btn_delete):
+        for b in (btn_new, btn_edit, btn_pay, btn_skip, btn_delete):
             top.addWidget(b)
         top.addStretch(1)
+        self.view = QComboBox()
+        self.view.addItem(f"Next {WITHIN_DAYS} days", WITHIN_DAYS)
+        self.view.addItem("All bills", None)
+        self.view.currentIndexChanged.connect(self.reload)
+        top.addWidget(self.view)
         v.addLayout(top)
 
         self.table = QTableWidget()
         self.table.setColumnCount(len(COLS))
         self.table.setHorizontalHeaderLabels(COLS)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.table.doubleClicked.connect(self.edit_selected)
         v.addWidget(self.table)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
 
@@ -55,29 +157,41 @@ class BillsWindow(QDialog):
         self.reload()
 
     def reload(self):
-        rows = self.bills.upcoming(within_days=45)
+        within = self.view.currentData()
+        rows = self.bills.upcoming(within)
         self._rows = rows
         self.table.setRowCount(len(rows))
+        accounts = {a["id"]: a["name"]
+                    for a in self.repo.accounts(include_archived=True)}
         for i, b in enumerate(rows):
-            acct = next((a["name"] for a in self.repo.accounts()
-                         if a["id"] == b["account_id"]), "—")
-            overdue = b["days_away"] < 0
-            wait = (f"{-b['days_away']}d overdue" if overdue
+            acct = accounts.get(b["account_id"], "—")
+            ended = b["due"] is None
+            overdue = not ended and b["days_away"] < 0
+            wait = ("" if ended else f"{-b['days_away']}d overdue" if overdue
                     else f"{b['days_away']}d")
-            vals = [b["due"], wait, b["name"], b["payee"],
-                    acct, cents_to_str(b["amount_cents"])]
+            other = accounts.get(b["transfer_account_id"])
+            if other:
+                acct += (" → " if b["kind"] == "bill" else " ← ") + other
+            often = FREQUENCIES[b["frequency"]].label
+            if b["auto_days"] is not None:
+                often += ", automatic"
+            vals = [b["due"] or "Ended", wait, b["name"], b["payee"], acct, often,
+                    ("about " if b["varies"] else "") + cents_to_str(b["amount_cents"])]
             for c, val in enumerate(vals):
                 item = QTableWidgetItem(val)
-                if c in (5,):
+                if c == 6:
                     item.setTextAlignment(int(Qt.AlignRight | Qt.AlignVCenter))
                 if overdue and c in (0, 1):
                     item.setForeground(QColor("firebrick"))
                 self.table.setItem(i, c, item)
+        if within is None:
+            self.summary.setText(f"{len(rows)} bills and deposits")
+            return
         n_overdue = sum(b["days_away"] < 0 for b in rows)
         total_out = sum(b["amount_cents"] for b in rows if b["amount_cents"] < 0)
         total_in = sum(b["amount_cents"] for b in rows if b["amount_cents"] > 0)
         self.summary.setText(
-            f"Upcoming (45 days): {len(rows)} items   "
+            f"Upcoming ({within} days): {len(rows)} items   "
             + (f"Overdue: {n_overdue}   " if n_overdue else "") +
             f"Bills: {cents_to_str(-total_out)}   "
             f"Deposits: {cents_to_str(total_in)}   "
@@ -89,66 +203,51 @@ class BillsWindow(QDialog):
         return [self._rows[r] for r in rows]
 
     def new_bill(self):
-        accounts = self.repo.accounts()
-        if not accounts:
+        if not self.repo.accounts():
             QMessageBox.information(self, "Bills", "Create an account first.")
             return
-        name, ok = QInputDialog.getText(self, "New Bill / Deposit", "Name:")
-        if not ok or not name.strip():
+        self._edit(BillDialog(self.repo, parent=self),
+                   lambda v: self.bills.add_bill(day_of_month=None, **v))
+
+    def edit_selected(self):
+        sel = self._selected()
+        if len(sel) != 1:
+            QMessageBox.information(self, "Bills", "Select one bill to edit.")
             return
-        kind, ok = QInputDialog.getItem(
-            self, "New Bill / Deposit", "Type:", ["Bill (money out)", "Deposit (money in)"]
-        )
-        if not ok:
+        bill = next(b for b in self.bills.bills() if b["id"] == sel[0]["id"])
+        due = sel[0]["due"] or bill["start_date"]
+        dlg = BillDialog(self.repo, bill, due, self)
+
+        def save(values):
+            # the due date restarts the schedule, so leave it if it is the same
+            if values["start_date"] == due and values["frequency"] == bill["frequency"]:
+                del values["start_date"]
+            self.bills.update_bill(bill["id"], **values)
+        self._edit(dlg, save)
+
+    def _edit(self, dlg: BillDialog, save):
+        while dlg.exec():
+            try:
+                save(dlg.values())
+            except (ValueError, ParseError) as e:
+                QMessageBox.warning(dlg, "Bills", str(e))
+                continue
+            self.reload()
             return
-        payee, ok = QInputDialog.getText(
-            self, "New Bill / Deposit", "Payee:", QLineEdit.Normal, name.strip()
-        )
-        if not ok:
-            return
-        amount_txt, ok = QInputDialog.getText(
-            self, "New Bill / Deposit", "Amount (always positive):"
-        )
-        if not ok or not amount_txt.strip():
-            return
-        day_txt, ok = QInputDialog.getText(
-            self, "New Bill / Deposit", "Day of month (1-31):"
-        )
-        if not ok or not day_txt.strip():
-            return
-        account, ok = QInputDialog.getItem(
-            self, "New Bill / Deposit", "Post to account:",
-            [a["name"] for a in accounts],
-        )
-        if not ok:
-            return
-        categories = ["(none)"] + [
-            ((c["parent_name"] + " : " if c["parent_name"] else "") + c["name"])
-            for c in self.repo.categories()
-        ]
-        cat_label, ok = QInputDialog.getItem(
-            self, "New Bill / Deposit", "Category:", categories
-        )
-        if not ok:
-            return
-        try:
-            amount = _money_to_cents(amount_txt)
-            day = int(day_txt)
-        except (ValueError, ParseError):
-            QMessageBox.warning(self, "Bills", "Amount and day must be numbers.")
-            return
-        acct_id = next(a["id"] for a in accounts if a["name"] == account)
-        cat_id = None
-        if cat_label != "(none)":
-            cat_id = self.repo.find_category_by_path(cat_label.replace(" : ", ":"))
-        kind_key = "bill" if kind.startswith("Bill") else "deposit"
-        try:
-            self.bills.add_bill(name.strip(), kind_key, payee.strip(), amount,
-                                day, acct_id, cat_id)
-        except ValueError as e:
-            QMessageBox.warning(self, "Bills", str(e))
-            return
-        self.reload()
+
+    def _ask_amount(self, bill: dict):
+        """The actual amount of a bill that varies, or None if cancelled."""
+        text = f"{abs(bill['amount_cents']) / 100:.2f}"
+        while True:
+            text, ok = QInputDialog.getText(
+                self, "Bills", f"Actual amount of {bill['name']}, due {bill['due']}:",
+                QLineEdit.Normal, text)
+            if not ok:
+                return None
+            try:
+                return _money_to_cents(text)
+            except ParseError:
+                QMessageBox.warning(self, "Bills", "The amount must be a number.")
 
     def pay_selected(self):
         sel = self._selected()
@@ -157,10 +256,18 @@ class BillsWindow(QDialog):
             return
         posted, errors = 0, []
         for b in sel:
+            if b["due"] is None:
+                errors.append(f"{b['name']}: this bill has ended")
+                continue
+            amount = None
+            if b["varies"]:
+                amount = self._ask_amount(b)
+                if amount is None:
+                    continue
             try:
                 # post at the displayed due date, not today's date
                 due = datetime.date.fromisoformat(b["due"])
-                self.bills.post(b["id"], when=due)
+                self.bills.post(b["id"], due, amount)
                 posted += 1
             except ValueError as e:
                 errors.append(f"{b['name']}: {e}")
@@ -180,7 +287,8 @@ class BillsWindow(QDialog):
         if not sel:
             return
         for b in sel:
-            self.bills.skip(b["id"])
+            if b["due"] is not None:
+                self.bills.skip(b["id"])
         self.reload()
 
     def delete_selected(self):

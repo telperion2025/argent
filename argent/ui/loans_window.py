@@ -15,14 +15,15 @@ from ..core.loans import Loans, monthly_payment
 from ..core.repository import Repository
 from ..core.importers import _money_to_cents, ImportError_ as ParseError
 from .register_model import cents_to_str
+from .widgets import account_combo, select
 
 SCHEDULE_COLS = ["#", "Date", "Payment", "Interest", "Principal", "Remaining Balance"]
 
 
-class NewLoanDialog(QDialog):
-    def __init__(self, repo: Repository, parent=None):
+class LoanDialog(QDialog):
+    def __init__(self, repo: Repository, parent=None, loan=None):
         super().__init__(parent)
-        self.setWindowTitle("New Loan")
+        self.setWindowTitle("Edit Loan" if loan else "New Loan")
         form = QFormLayout(self)
         self.name = QLineEdit()
         self.name.setPlaceholderText("e.g. Home Loan")
@@ -33,16 +34,20 @@ class NewLoanDialog(QDialog):
         self.term = QLineEdit()
         self.term.setPlaceholderText("Months, e.g. 240")
         self.start = QLineEdit(datetime.date.today().isoformat())
-        self.account = QComboBox()
-        self.account.addItem("(no account)", None)
-        for a in repo.accounts():
-            self.account.addItem(a["name"], a["id"])
+        self.account = account_combo(repo, none_label="(no account)")
+        if loan:
+            self.name.setText(loan["name"])
+            self.principal.setText(f"{loan['principal_cents'] / 100:.2f}")
+            self.rate.setText(f"{loan['annual_rate'] * 100:.10g}")
+            self.term.setText(str(loan["term_months"]))
+            self.start.setText(loan["start_date"])
+            select(self.account, loan["account_id"])
         form.addRow("Name:", self.name)
         form.addRow("Principal:", self.principal)
         form.addRow("Annual rate %:", self.rate)
         form.addRow("Term (months):", self.term)
         form.addRow("First payment date:", self.start)
-        form.addRow("Post payments to:", self.account)
+        form.addRow("Pay from account:", self.account)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
@@ -103,11 +108,13 @@ class LoansWindow(QDialog):
         top.addWidget(self.loan_combo)
         btn_new = QPushButton("New Loan…")
         btn_new.clicked.connect(self.new_loan)
+        btn_edit = QPushButton("Edit Loan…")
+        btn_edit.clicked.connect(self.edit_loan)
         btn_delete = QPushButton("Delete Loan…")
         btn_delete.clicked.connect(self.delete_loan)
         btn_pay = QPushButton("Record Payment…")
         btn_pay.clicked.connect(self.record_payment)
-        for b in (btn_new, btn_delete, btn_pay):
+        for b in (btn_new, btn_edit, btn_delete, btn_pay):
             top.addWidget(b)
         top.addStretch(1)
         v.addLayout(top)
@@ -171,7 +178,18 @@ class LoansWindow(QDialog):
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
 
     def new_loan(self):
-        dlg = NewLoanDialog(self.repo, self)
+        self._edit(LoanDialog(self.repo, self), self.loans.add_loan)
+
+    def edit_loan(self):
+        loan_id = self._loan_id()
+        if loan_id is None:
+            return
+        loan = next(l for l in self.loans.loans() if l["id"] == loan_id)
+        self._edit(LoanDialog(self.repo, self, loan),
+                   lambda *values: self.loans.update_loan(loan_id, *values))
+        select(self.loan_combo, loan_id)
+
+    def _edit(self, dlg: LoanDialog, save):
         while dlg.exec():
             v = dlg.values()
             try:
@@ -184,8 +202,7 @@ class LoansWindow(QDialog):
                 QMessageBox.warning(dlg, "Loans", "Enter valid loan details.")
                 continue
             try:
-                self.loans.add_loan(v["name"], principal, rate, term, v["start"],
-                                    v["account_id"])
+                save(v["name"], principal, rate, term, v["start"], v["account_id"])
             except ValueError as e:
                 QMessageBox.warning(dlg, "Loans", str(e))
                 continue

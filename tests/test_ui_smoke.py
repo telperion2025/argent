@@ -346,7 +346,7 @@ class TestUISmoke(unittest.TestCase):
         from unittest.mock import patch
         from PySide6.QtCore import QDate
         from PySide6.QtWidgets import QMessageBox
-        from argent.ui.loans_window import LoansWindow, NewLoanDialog, PaymentDialog
+        from argent.ui.loans_window import LoansWindow, LoanDialog, PaymentDialog
         w = LoansWindow(self.repo)
 
         def fill(dlg):
@@ -359,7 +359,7 @@ class TestUISmoke(unittest.TestCase):
                                 (dlg.start, "20260115")):
                 field.setText(text)
             return True
-        with patch.object(NewLoanDialog, "exec", fill), \
+        with patch.object(LoanDialog, "exec", fill), \
              patch.object(QMessageBox, "warning") as warning:
             w.new_loan()
         warning.assert_called_once()
