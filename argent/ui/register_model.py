@@ -13,6 +13,12 @@ def cents_to_str(cents: int) -> str:
     return f"{cents / 100:,.2f}"
 
 
+def price_to_str(cents: int | float) -> str:
+    """A unit price: at least two decimals, up to six if it has them."""
+    whole, _, frac = f"{cents / 100:,.6f}".partition(".")
+    return f"{whole}.{frac.rstrip('0').ljust(2, '0')}"
+
+
 class RegisterModel(QAbstractTableModel):
     def __init__(self, repo, account_id: int, parent=None):
         super().__init__(parent)
@@ -75,6 +81,8 @@ class RegisterModel(QAbstractTableModel):
             if c == 2:
                 return row["payee_name"] or row["payee_text"]
             if c == 3:
+                if row["is_split"]:
+                    return "Split"
                 return row["category_name"] or "Uncategorized"
             if c == 4:
                 return row["memo"]

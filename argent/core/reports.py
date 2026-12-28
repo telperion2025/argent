@@ -5,6 +5,8 @@ from __future__ import annotations
 import sqlite3
 from typing import Optional
 
+from .db import TX_LINES
+
 
 class Reports:
     def __init__(self, conn: sqlite3.Connection):
@@ -14,20 +16,21 @@ class Reports:
 
     def spending_by_category(self, start: str, end: str) -> list[sqlite3.Row]:
         """Expense totals per category between dates inclusive ('YYYY-MM-DD').
-        Excludes transfers and income categories."""
+        Refunds (deposits in an expense category) reduce the category's total.
+        Excludes transfers, income categories and uncategorised deposits."""
         return self.conn.execute(
-            """SELECT COALESCE(c.name, 'Uncategorized') AS category,
+            f"""SELECT COALESCE(c.name, 'Uncategorized') AS category,
                       COALESCE(p.name, '') AS parent,
-                      COALESCE(-SUM(t.amount_cents), 0) AS amount_cents
-               FROM transactions t
+                      -SUM(t.amount_cents) AS amount_cents
+               FROM {TX_LINES} t
                LEFT JOIN categories c ON t.category_id = c.id
                LEFT JOIN categories p ON c.parent_id = p.id
                WHERE t.date BETWEEN ? AND ?
-                 AND t.amount_cents < 0
                  AND t.transfer_account_id IS NULL
                  AND t.tx_kind IS NULL
-                 AND (c.income = 0 OR c.income IS NULL)
+                 AND (c.income = 0 OR (c.id IS NULL AND t.amount_cents < 0))
                GROUP BY t.category_id
+               HAVING SUM(t.amount_cents) != 0
                ORDER BY amount_cents DESC""",
             (start, end),
         ).fetchall()
@@ -35,30 +38,28 @@ class Reports:
     # ---- Cash flow ----------------------------------------------------------
 
     def cash_flow(self, year: int) -> list[dict]:
-        """Income, expenses and net per month for one year."""
+        """Income, expenses and net per month for one year. A category's own
+        type decides its side, so a refund lowers expenses and a clawed-back
+        salary lowers income. Uncategorised amounts go by their sign."""
         months = []
         for m in range(1, 13):
             month = f"{year}-{m:02d}"
-            inc = self.conn.execute(
-                """SELECT COALESCE(SUM(t.amount_cents), 0) AS s
-                   FROM transactions t
+            row = self.conn.execute(
+                f"""SELECT
+                     COALESCE(SUM(CASE WHEN c.income = 1
+                         OR (c.id IS NULL AND t.amount_cents > 0)
+                         THEN t.amount_cents END), 0) AS income,
+                     COALESCE(-SUM(CASE WHEN c.income = 0
+                         OR (c.id IS NULL AND t.amount_cents < 0)
+                         THEN t.amount_cents END), 0) AS expenses
+                   FROM {TX_LINES} t
                    LEFT JOIN categories c ON t.category_id = c.id
-                   WHERE t.date LIKE ? AND t.amount_cents > 0
+                   WHERE t.date LIKE ?
                      AND t.transfer_account_id IS NULL
-                     AND t.tx_kind IS NULL
-                     AND (c.income = 1 OR t.category_id IS NULL)""",
+                     AND t.tx_kind IS NULL""",
                 (month + "%",),
-            ).fetchone()["s"]
-            exp = self.conn.execute(
-                """SELECT COALESCE(-SUM(t.amount_cents), 0) AS s
-                   FROM transactions t
-                   LEFT JOIN categories c ON t.category_id = c.id
-                   WHERE t.date LIKE ? AND t.amount_cents < 0
-                     AND t.transfer_account_id IS NULL
-                     AND t.tx_kind IS NULL
-                     AND (c.income = 0 OR t.category_id IS NULL)""",
-                (month + "%",),
-            ).fetchone()["s"]
+            ).fetchone()
+            inc, exp = row["income"], row["expenses"]
             months.append({
                 "month": month,
                 "label": f"{m:02d}",

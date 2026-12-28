@@ -136,6 +136,43 @@ class TestUISmoke(unittest.TestCase):
         w.reload()
         w.close()
 
+    def test_import_dialog_reads_a_bank_csv(self):
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QFileDialog
+        from argent.ui.import_dialog import ImportDialog
+        d = ImportDialog(self.repo)
+
+        def choose(name, text):
+            path = os.path.join(self._tmp.name, name)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+            with patch.object(QFileDialog, "getOpenFileName",
+                              return_value=(path, "")):
+                d.pick_file()
+            return [r["amount_cents"] for r in d._rows]
+        above = "ACCOUNT TRANSACTION HISTORY,,,\n,,,\nBalance:,1.00,1.00,\n"
+        self.assertEqual(
+            choose("fnb.csv", above + "Date,Amount,Balance,Description\n"
+                   "2026/02/10,-5.00,10.00,A\n2026/02/11,2.00,12.00,B\n"),
+            [-500, 200])
+        self.assertIn("agree with the bank", d.status_label.text())
+        self.assertTrue(d.header_check.isChecked())
+        # no column names, a line that is only a balance, and turned signs
+        self.assertEqual(
+            choose("other.csv", "10Feb2026,BALANCE B/FORWARD,0,20.00\n"
+                   "10Feb2026,A,5.00,15.00\n11Feb2026,B,-2.00,17.00\n"
+                   "12Feb2026,C,3.00,14.00\n"),
+            [-500, 200, -300])
+        self.assertFalse(d.header_check.isChecked())
+        self.assertIn("turned the amounts round", d.status_label.text())
+        self.assertIn("B/FORWARD", d.status_label.text())
+        # a file is what it holds, whatever it is called
+        self.assertEqual(choose("x.txt", "!Type:Bank\nD5/1/2026\nT-9\n^\n"),
+                         [-900])
+        self.assertEqual(choose("empty.csv", ""), [])
+        self.assertEqual(d.preview.rowCount(), 0)
+        d.close()
+
     def test_import_dialog(self):
         from argent.ui.import_dialog import ImportDialog
         d = ImportDialog(self.repo)
@@ -262,3 +299,154 @@ class TestUISmoke(unittest.TestCase):
         self.assertNotEqual(unrealized.foreground().color().name(), "#b22222")
         self.assertEqual(realized.foreground().color().name(), "#b22222")
         w.close()
+
+    # ---- V0.17 review ----------------------------------------------------
+
+    def test_category_manager_shows_every_category(self):
+        from argent.ui.categories_dialog import CategoriesDialog
+        d = CategoriesDialog(self.repo)
+        self.assertEqual(set(d._items), {c["id"] for c in self.repo.categories()})
+        d.close()
+
+    def test_reconcile_requires_a_readable_balance(self):
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QMessageBox
+        from argent.ui.reconcile_dialog import ReconcileDialog
+        for text in ("", "12x"):
+            d = ReconcileDialog(self.repo, self.acct)
+            d.statement_edit.setText(text)
+            d.check_all()
+            with patch.object(QMessageBox, "warning") as warning:
+                d.finish()
+            warning.assert_called_once()
+            self.assertEqual(len(self.repo.unreconciled(self.acct)), 1)
+        d.statement_edit.setText("75.00")
+        d.finish()
+        self.assertEqual(self.repo.unreconciled(self.acct), [])
+
+    def test_backup_over_open_file_warns(self):
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QFileDialog, QMessageBox
+        win = self._win()
+        with patch.object(QFileDialog, "getSaveFileName",
+                          return_value=(self.db_path, "")), \
+             patch.object(QMessageBox, "warning") as warning:
+            win.save_backup()
+        warning.assert_called_once()
+
+    def test_deleting_a_transfer_side_explains_the_consequence(self):
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QMessageBox
+        other = self.repo.add_account("Smoke Savings", "savings", 0)
+        leg, _ = self.repo.add_transfer(self.acct, other, "2026-01-06", 100)
+        win = self._win()
+        with patch.object(QMessageBox, "question",
+                          return_value=QMessageBox.No) as question:
+            win._delete_transaction(leg)
+        self.assertIn("Smoke Savings", question.call_args.args[2])
+        self.assertEqual(self.repo.account_balance(other), 100)
+
+    def test_deleting_a_sold_buy_warns(self):
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QMessageBox
+        from argent.core.investments import Investments
+        inv = Investments(self.conn)
+        sec = inv.add_security("ACME")
+        buy = inv.buy(self.invest, sec, "2026-01-05", 1, 100)
+        inv.sell(self.invest, sec, "2026-01-06", 1, 100)
+        win = self._win()
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes), \
+             patch.object(QMessageBox, "warning") as warning:
+            win._delete_transaction(buy)
+        warning.assert_called_once()
+
+    def test_editing_a_split_keeps_it_by_default(self):
+        from unittest.mock import patch
+        from PySide6.QtWidgets import QDialog
+        health = self.cat("Health")
+        tx = self.repo.add_transaction(
+            self.acct, "2026-01-07", "Mix", -300, None,
+            splits=[(health, "", -100), (None, "", -200)])
+        win = self._win()
+        with patch.object(QDialog, "exec", return_value=1):
+            win._edit_transaction(tx)
+        self.assertEqual(self.conn.execute(
+            "SELECT COUNT(*) FROM splits").fetchone()[0], 2)
+        win.account_tree.setCurrentItem(win._acct_items[self.acct])
+        self.assertEqual(win.model.data(win.model.index(1, 3)), "Split")
+
+    def cat(self, name):
+        return self.conn.execute(
+            "SELECT id FROM categories WHERE name = ?", (name,)).fetchone()["id"]
+
+    def test_loan_dialogs_use_the_entered_dates(self):
+        from unittest.mock import patch
+        from PySide6.QtCore import QDate
+        from PySide6.QtWidgets import QMessageBox
+        from argent.ui.loans_window import LoansWindow, NewLoanDialog, PaymentDialog
+        w = LoansWindow(self.repo)
+
+        def fill(dlg):
+            # first attempt has a date only date.fromisoformat accepts
+            if dlg.name.text():
+                dlg.start.setText("2026-01-15")
+                return True
+            for field, text in ((dlg.name, "Car"), (dlg.principal, "1000"),
+                                (dlg.rate, "0"), (dlg.term, "10"),
+                                (dlg.start, "20260115")):
+                field.setText(text)
+            return True
+        with patch.object(NewLoanDialog, "exec", fill), \
+             patch.object(QMessageBox, "warning") as warning:
+            w.new_loan()
+        warning.assert_called_once()
+
+        def pay(dlg):
+            dlg.date.setDate(QDate(2026, 1, 20))
+            return True
+        with patch.object(PaymentDialog, "exec", pay):
+            w.record_payment()
+        paid = self.conn.execute("SELECT * FROM loan_payments").fetchone()
+        self.assertEqual((paid["date"], paid["payment_cents"]), ("2026-01-20", 10000))
+        w.close()
+
+    def test_trade_dialog_date_and_fractional_price(self):
+        from unittest.mock import patch
+        from PySide6.QtCore import QDate
+        from argent.ui.portfolio_window import PortfolioWindow, TradeDialog
+        w = PortfolioWindow(self.repo)
+
+        def fill(dlg):
+            dlg.date.setDate(QDate(2026, 1, 20))
+            dlg.symbol_edit.setText("FUND")
+            dlg.units.setText("10000")
+            dlg.price.setText("1.2345")
+            return True
+        with patch.object(TradeDialog, "exec", fill):
+            w.trade("buy")
+        tx = self.repo.transactions_for(self.invest)[0]
+        self.assertEqual((tx["date"], tx["amount_cents"]), ("2026-01-20", -1234500))
+        self.assertEqual(w.table.item(0, 3).text(), "1.2345")
+        w.close()
+
+    def test_overdue_bill_and_import_preview(self):
+        from argent.core.bills import Bills
+        from argent.core.importers import parse_qif
+        from argent.ui.bills_window import BillsWindow
+        from argent.ui.import_dialog import ImportDialog
+        Bills(self.conn).add_bill("Rent", "bill", "L", 100, 1, self.acct, None)
+        self.conn.execute("UPDATE bills SET last_posted = '2026-01-01'")
+        self.conn.commit()
+        w = BillsWindow(self.repo)
+        self.assertEqual(w.table.item(0, 0).text(), "2026-02-01")
+        self.assertIn("overdue", w.table.item(0, 1).text())
+        w.close()
+        d = ImportDialog(self.repo)
+        d._rows = parse_qif("!Account\nNA\n^\n!Type:Bank\nD2026-01-05\nT-3\n"
+                            "SHealth\n$-1\nSFood\n$-2\n^\n!Account\nNB\n^\n"
+                            "!Type:Bank\nD2026-01-05\nT-3\nL[A]\n^\n")
+        d._render_preview()
+        self.assertEqual(d.preview.item(0, 4).text(), "Split: Health, Food")
+        self.assertEqual(d.preview.item(1, 4).text(), "[A]")
+        self.assertIn("2 accounts", d.status_label.text())
+        d.close()

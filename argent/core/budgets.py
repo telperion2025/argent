@@ -6,6 +6,7 @@ import re
 import sqlite3
 from typing import Optional
 
+from .db import TX_LINES
 from .validate import check_cents
 
 _MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
@@ -44,14 +45,17 @@ class Budgets:
         self.conn.commit()
 
     def copy_budget(self, from_month: str, to_month: str) -> int:
-        """Copy all budget lines from one month to another. Returns copied count."""
+        """Replace one month's budget lines with another's. Returns copied count.
+        If from_month has none, to_month is left untouched."""
         _check_month(from_month)
         _check_month(to_month)
-        if from_month == to_month:
-            # copying a month onto itself must not wipe it
-            return self.conn.execute(
-                "SELECT COUNT(*) AS n FROM budgets WHERE month = ?",
-                (to_month,)).fetchone()["n"]
+        available = self.conn.execute(
+            "SELECT COUNT(*) AS n FROM budgets WHERE month = ?",
+            (from_month,)).fetchone()["n"]
+        if from_month == to_month or not available:
+            # copying a month onto itself, or copying an empty month, must
+            # not wipe the target
+            return available
         self.conn.execute("DELETE FROM budgets WHERE month = ?", (to_month,))
         cur = self.conn.execute(
             "INSERT INTO budgets (category_id, month, amount_cents) "
@@ -77,17 +81,27 @@ class Budgets:
         """One row per budgetable category: budgeted, actual, variance."""
         _check_month(month)  # '2026-0' used to match both January and February
         rows = []
-        for cat in self.budgeted_categories():
+        leaves = {c["id"] for c in self.budgeted_categories()}
+        for cat in self.conn.execute(
+            """SELECT c.id, c.name, c.income, p.name AS parent_name
+               FROM categories c
+               LEFT JOIN categories p ON c.parent_id = p.id
+               ORDER BY c.income, c.parent_id, c.name"""
+        ).fetchall():
             b = self.conn.execute(
                 "SELECT amount_cents FROM budgets WHERE category_id = ? AND month = ?",
                 (cat["id"], month),
             ).fetchone()
             a = self.conn.execute(
-                """SELECT COALESCE(SUM(t.amount_cents), 0) AS s
-                   FROM transactions t
+                f"""SELECT COALESCE(SUM(t.amount_cents), 0) AS s
+                   FROM {TX_LINES} t
                    WHERE t.category_id = ? AND t.date LIKE ?""",
                 (cat["id"], month + "%"),
             ).fetchone()
+            # a parent category gets a row only if money is recorded on it,
+            # e.g. from before it gained its first subcategory
+            if cat["id"] not in leaves and b is None and a["s"] == 0:
+                continue
             budgeted = b["amount_cents"] if b else 0
             actual = a["s"]  # expenses are negative
             if cat["income"]:

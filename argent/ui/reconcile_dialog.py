@@ -160,7 +160,13 @@ class ReconcileDialog(QDialog):
     def finish(self):
         statement = _parse_amount(self.statement_edit.text())
         cleared = self.start_cents + self._checked_sum()
-        if statement is not None and statement != cleared:
+        if statement is None:
+            QMessageBox.warning(
+                self, "Reconcile",
+                "Enter the statement ending balance as a number, "
+                "so the checked transactions can be compared with it.")
+            return
+        if statement != cleared:
             ok = QMessageBox.question(
                 self, "Reconcile",
                 f"The balance still differs from the statement by "

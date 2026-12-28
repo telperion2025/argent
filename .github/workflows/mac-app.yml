@@ -1,0 +1,87 @@
+name: mac-app
+
+# Builds the Mac app for both kinds of Mac, tests it on a real Mac, and keeps
+# the disk images as artifacts. Pushing a tag such as v0.18.0 also puts them in
+# a draft release, for a person to publish.
+
+on:
+  pull_request:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            name: Apple-silicon
+          - runner: macos-15-intel
+            name: Intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install build requirements
+        run: pip install -r packaging/requirements.txt
+      - name: Run the test suite on macOS
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python run_tests.py
+      - name: Build the app
+        run: |
+          pyinstaller --noconfirm packaging/argent.spec
+          codesign --verify --deep --strict dist/Argent.app
+          file dist/Argent.app/Contents/MacOS/Argent
+      - name: Check that the app can start on the oldest macOS it claims
+        run: python packaging/check_minimum_macos.py dist/Argent.app
+      - name: Open, screenshot and quit the app
+        run: bash packaging/check_app.sh dist/Argent.app shots
+      - name: Make the disk image
+        run: |
+          version=$(python -c "import argent; print(argent.__version__)")
+          mkdir image
+          cp -R dist/Argent.app image/
+          ln -s /Applications image/Applications
+          cp "packaging/Read me first.txt" image/
+          hdiutil create -volname Argent -srcfolder image -format UDZO \
+            "Argent-$version-${{ matrix.name }}.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Argent-${{ matrix.name }}
+          path: Argent-*.dmg
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-${{ matrix.name }}
+          path: shots
+          if-no-files-found: ignore
+
+  draft-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Argent-*
+          merge-multiple: true
+      - name: Create a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --draft --title "Argent $GITHUB_REF_NAME" \
+            --notes "Download the file for your Mac: Apple-silicon (M1 or later) or Intel." \
+            Argent-*.dmg

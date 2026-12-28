@@ -9,6 +9,7 @@ and ISO week dates like '2026-W03-1', which silently break every report).
 
 from __future__ import annotations
 
+import math
 import re
 from datetime import date
 
@@ -31,3 +32,18 @@ def check_cents(amount: int, what: str = "amount", positive: bool = False) -> in
     if positive and amount <= 0:
         raise ValueError(f"{what} must be positive")
     return amount
+
+
+def check_price(price: int | float, what: str = "price",
+                positive: bool = False) -> int | float:
+    """A price per unit, in cents. Unlike an amount it may be fractional:
+    unit trusts are quoted to four or more decimals (R1.2345 = 123.45 cents).
+    Only units * price is rounded to whole cents."""
+    if isinstance(price, bool) or not isinstance(price, (int, float)) \
+            or not math.isfinite(price):
+        raise ValueError(f"{what} must be a finite number of cents")
+    if positive and price <= 0:
+        raise ValueError(f"{what} must be positive")
+    if price < 0:
+        raise ValueError(f"{what} cannot be negative")
+    return price

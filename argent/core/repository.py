@@ -6,6 +6,7 @@ import sqlite3
 from datetime import date
 from typing import Optional
 
+from .investments import lowest_units
 from .validate import check_iso_date, check_cents
 
 
@@ -37,6 +38,7 @@ class Repository:
                 (name, type_, start_balance_cents),
             )
         except sqlite3.IntegrityError as e:
+            self.conn.rollback()
             raise ValueError(f"account name already in use: {name}") from e
         self.conn.commit()
         return cur.lastrowid
@@ -89,6 +91,49 @@ class Repository:
             "LEFT JOIN categories p ON c.parent_id = p.id ORDER BY c.income, c.name"
         ).fetchall()
 
+    def _check_category_name(self, name: str, parent_id: Optional[int],
+                             own_id: Optional[int] = None) -> str:
+        name = name.strip()
+        if not name:
+            raise ValueError("category name required")
+        # UNIQUE (name, parent_id) does not cover top-level categories: SQL
+        # treats every NULL parent as different. IS compares NULLs as equal.
+        if self.conn.execute(
+            "SELECT 1 FROM categories WHERE name = ? AND parent_id IS ? "
+            "AND id IS NOT ?", (name, parent_id, own_id),
+        ).fetchone():
+            raise ValueError("A category with that name already exists there.")
+        return name
+
+    def add_category(self, name: str, parent_id: Optional[int] = None,
+                     income: bool = False) -> int:
+        """Add a category. A subcategory takes its parent's income flag."""
+        name = self._check_category_name(name, parent_id)
+        if parent_id is not None:
+            parent = self.conn.execute(
+                "SELECT income FROM categories WHERE id = ?", (parent_id,)
+            ).fetchone()
+            if parent is None:
+                raise ValueError("parent category not found")
+            income = parent["income"]
+        cur = self.conn.execute(
+            "INSERT INTO categories (name, parent_id, income) VALUES (?, ?, ?)",
+            (name, parent_id, int(income)),
+        )
+        self.conn.commit()
+        return cur.lastrowid
+
+    def rename_category(self, category_id: int, name: str) -> None:
+        row = self.conn.execute(
+            "SELECT parent_id FROM categories WHERE id = ?", (category_id,)
+        ).fetchone()
+        if row is None:
+            raise ValueError("category not found")
+        name = self._check_category_name(name, row["parent_id"], category_id)
+        self.conn.execute(
+            "UPDATE categories SET name = ? WHERE id = ?", (name, category_id))
+        self.conn.commit()
+
     def find_or_create_payee(self, name: str, category_id: Optional[int] = None,
                              commit: bool = True) -> int:
         name = name.strip()
@@ -122,7 +167,9 @@ class Repository:
 
     def transactions_for(self, account_id: int) -> list[sqlite3.Row]:
         return self.conn.execute(
-            """SELECT t.*, p.name AS payee_name, c.name AS category_name
+            """SELECT t.*, p.name AS payee_name, c.name AS category_name,
+                      EXISTS (SELECT 1 FROM splits s
+                              WHERE s.transaction_id = t.id) AS is_split
                FROM transactions t
                LEFT JOIN payees p  ON t.payee_id = p.id
                LEFT JOIN categories c ON t.category_id = c.id
@@ -141,8 +188,17 @@ class Repository:
         memo: str = "",
         status: str = "n",
         commit: bool = True,
+        splits: Optional[list[tuple[Optional[int], str, int]]] = None,
     ) -> int:
+        """splits, if given, is a list of (category_id, memo, amount_cents)
+        that adds up to amount_cents and replaces the single category."""
         check_cents(amount_cents)
+        if splits:
+            for _, _, cents in splits:
+                check_cents(cents, "split amount")
+            if sum(cents for _, _, cents in splits) != amount_cents:
+                raise ValueError("split amounts must add up to the transaction")
+            category_id = None
         # a malformed date would silently poison every report (all queries
         # rely on strict ISO 'YYYY-MM-DD' string comparison)
         check_iso_date(date_iso, "transaction date")
@@ -151,7 +207,7 @@ class Repository:
         payee_text = payee_text.strip()
         try:
             # Auto-categorize from the payee's last used category
-            if category_id is None and payee_text:
+            if category_id is None and payee_text and not splits:
                 category_id = self.payee_last_category(payee_text)
             payee_id = None
             if payee_text:
@@ -165,6 +221,10 @@ class Repository:
                 (account_id, date_iso, payee_id, payee_text, memo, status,
                  amount_cents, category_id),
             )
+            tx_id = cur.lastrowid
+            self.conn.executemany(
+                "INSERT INTO splits (transaction_id, category_id, memo, amount_cents) "
+                "VALUES (?, ?, ?, ?)", [(tx_id, *line) for line in splits or []])
         except Exception:
             # payee creation must not survive a failed insert (e.g. bad
             # account id). A caller driving a batch passes commit=False and
@@ -174,7 +234,7 @@ class Repository:
             raise
         if commit:
             self.conn.commit()
-        return cur.lastrowid
+        return tx_id
 
     def set_status(self, transaction_id: int, status: str) -> None:
         if status not in ("n", "c", "r"):
@@ -187,11 +247,19 @@ class Repository:
     def delete_transaction(self, transaction_id: int) -> None:
         """Delete a transaction. If it is one leg of a transfer, the other
         leg survives as a plain transaction (cross-links cleared) — otherwise
-        its transfer_pair_id reference would block the delete."""
+        its transfer_pair_id reference would block the delete. A buy whose
+        units were sold since cannot be deleted."""
         pair = self.conn.execute(
-            "SELECT transfer_pair_id FROM transactions WHERE id = ?",
-            (transaction_id,),
+            "SELECT * FROM transactions WHERE id = ?", (transaction_id,),
         ).fetchone()
+        if pair and pair["tx_kind"] == "buy":
+            args = (self.conn, pair["account_id"], pair["security_id"])
+            left = lowest_units(*args, exclude_tx=transaction_id)
+            # an already negative holding (older files) must stay repairable
+            if left < -1e-9 and left < lowest_units(*args):
+                raise ValueError(
+                    "units from this buy were sold later. "
+                    "Delete the sale first, then the buy.")
         if pair and pair["transfer_pair_id"]:
             self.conn.execute(
                 "UPDATE transactions SET transfer_pair_id = NULL, "
@@ -205,20 +273,34 @@ class Repository:
 
     def update_transaction(self, transaction_id: int, date_iso: str,
                           payee_text: str, amount_cents: int,
-                          category_id: Optional[int], memo: str = "") -> None:
-        """Edit a plain transaction (not transfers or investment trades)."""
+                          category_id: Optional[int], memo: str = "",
+                          replace_splits: bool = False) -> None:
+        """Edit a plain transaction (not transfers or investment trades).
+        A split transaction keeps its split lines, and so its amount, unless
+        replace_splits is set: then category_id applies to the whole amount."""
         check_cents(amount_cents)
         check_iso_date(date_iso, "transaction date")
         row = self.conn.execute(
-            "SELECT transfer_account_id, security_id FROM transactions "
-            "WHERE id = ?", (transaction_id,),
+            "SELECT transfer_account_id, security_id, amount_cents, "
+            "EXISTS (SELECT 1 FROM splits WHERE transaction_id = transactions.id) "
+            "AS is_split FROM transactions WHERE id = ?", (transaction_id,),
         ).fetchone()
         if row is None:
             raise ValueError("transaction not found")
         if row["transfer_account_id"] is not None or row["security_id"] is not None:
             raise ValueError("transfers and investment trades cannot be edited here")
+        if row["is_split"] and not replace_splits:
+            if amount_cents != row["amount_cents"]:
+                raise ValueError(
+                    "the amount of a split transaction cannot be changed. "
+                    "Choose a single category to replace the split.")
+            category_id = None
         payee_text = payee_text.strip()
         try:
+            if replace_splits:
+                self.conn.execute(
+                    "DELETE FROM splits WHERE transaction_id = ?",
+                    (transaction_id,))
             payee_id = None
             if payee_text:
                 payee_id = self.find_or_create_payee(
@@ -254,64 +336,99 @@ class Repository:
         ).fetchone()
         return row["id"] if row else None
 
+    def _account_by_name(self, name: str) -> Optional[int]:
+        row = self.conn.execute(
+            "SELECT id FROM accounts WHERE name = ?", (name,)).fetchone()
+        return row["id"] if row else None
+
+    def _find_imported(self, account_id: int, row: dict, payee: str,
+                       target_id: Optional[int], used: set[int],
+                       after_id: int) -> Optional[int]:
+        """A transaction that already records this statement row, ignoring
+        the ids in used and any id up to after_id."""
+        for match in self.conn.execute(
+            """SELECT id FROM transactions
+               WHERE account_id = ? AND date = ? AND amount_cents = ? AND id > ?
+                 AND ((transfer_account_id IS NOT NULL AND transfer_account_id IS ?)
+                      OR ((transfer_account_id IS NULL OR ? IS NULL)
+                          AND (payee_text = ? OR payee_id IN
+                               (SELECT id FROM payees WHERE name = ?))))
+               ORDER BY id""",
+            (account_id, row["date"], row["amount_cents"], after_id,
+             target_id, target_id, payee, payee)):
+            if match["id"] not in used:
+                return match["id"]
+        return None
+
     def import_transactions(self, account_id: int, rows: list[dict],
                             skip_duplicates: bool = True) -> dict:
-        """Bulk import parsed statement rows. Skips exact duplicates already in
-        the account (same date, payee, amount) unless skip_duplicates is
-        False. Returns counts."""
+        """Bulk import parsed statement rows. Unless skip_duplicates is False,
+        skips rows already in the account: same date and amount, and the same
+        payee or (for transfers) the same other account. Each existing
+        transaction accounts for one row, so two identical purchases in one
+        file both import. Returns counts.
+
+        If the file names several accounts, each row goes to the account of
+        that name; otherwise all rows go to account_id."""
         imported = skipped = 0
+        multi_account = len({r["account"] for r in rows if r.get("account")}) > 1
+        last_id = self.conn.execute(
+            "SELECT COALESCE(MAX(id), 0) AS n FROM transactions").fetchone()["n"]
+        # ids of transactions that rows of this file already account for
+        used: set[int] = set()
         # One transaction for the whole file: a bad row rolls back every row
         # before it, plus any payee/account side effects those rows created.
         with self.conn:
             for r in rows:
+                own_id = account_id
+                if multi_account and r.get("account"):
+                    own_id = self._account_by_name(r["account"])
+                    if own_id is None:
+                        raise ValueError(
+                            f"This file covers several accounts, and "
+                            f"{r['account']!r} does not exist. "
+                            "Create the account first, then import.")
                 payee = (r.get("payee") or "").strip()
-                dup = None
-                if skip_duplicates:
-                    dup = self.conn.execute(
-                        """SELECT 1 FROM transactions
-                           WHERE account_id = ? AND date = ? AND amount_cents = ?
-                             AND (payee_text = ? OR (payee_id IS NOT NULL AND payee_id IN
-                                (SELECT id FROM payees WHERE name = ?)))
-                           LIMIT 1""",
-                        (account_id, r["date"], r["amount_cents"], payee, payee),
-                    ).fetchone()
-                if dup:
-                    skipped += 1
-                    continue
                 amount = r["amount_cents"]
                 target_name = (r.get("transfer") or "").strip()
-                target = (self.conn.execute(
-                    "SELECT id FROM accounts WHERE name = ?", (target_name,)
-                ).fetchone() if target_name else None)
-                target_id = target["id"] if target else None
-                if target_name and (target_id is None
-                                    or target_id == account_id):
+                target_id = None
+                if target_name:
                     # A QIF L[Account] marker whose target does not exist (or
                     # points at the imported account itself) must not sink
                     # silently into a plain transaction.
+                    target_id = self._account_by_name(target_name)
                     if target_id is None:
                         raise ValueError(
                             f"Transfer account {target_name!r} does not exist. "
                             "Create the account first, then import.")
-                    raise ValueError(
-                        f"Cannot transfer to and from {target_name!r}.")
+                    if target_id == own_id:
+                        raise ValueError(
+                            f"Cannot transfer to and from {target_name!r}.")
+                # The other side of a transfer may come from this same file
+                # (several accounts), so that match does not depend on
+                # skip_duplicates.
+                if skip_duplicates or target_id is not None:
+                    match = self._find_imported(
+                        own_id, r, payee, target_id, used,
+                        after_id=0 if skip_duplicates else last_id)
+                    if match is not None:
+                        used.add(match)
+                        skipped += 1
+                        continue
                 if target_id is not None and amount != 0:
                     # QIF L[Account] markers become real linked transfers.
                     # A withdrawal leaves the imported account; a deposit
                     # arrives in it.
-                    if amount < 0:
-                        from_id, to_id = account_id, target_id
-                    else:
-                        from_id, to_id = target_id, account_id
-                    self.add_transfer(
+                    from_id, to_id = ((own_id, target_id) if amount < 0
+                                      else (target_id, own_id))
+                    out_id, in_id = self.add_transfer(
                         from_id, to_id, r["date"], abs(amount),
                         memo=r.get("memo", ""), commit=False)
+                    used.add(out_id if amount < 0 else in_id)
                 else:
                     category_id = self.find_category_by_path(r.get("category") or "")
-                    if category_id is None and payee:
-                        category_id = self.payee_last_category(payee)
-                    self.add_transaction(
-                        account_id=account_id,
+                    used.add(self.add_transaction(
+                        account_id=own_id,
                         date_iso=r["date"],
                         payee_text=payee,
                         amount_cents=amount,
@@ -319,7 +436,10 @@ class Repository:
                         memo=r.get("memo", ""),
                         status=r.get("status", "c"),
                         commit=False,
-                    )
+                        splits=[(self.find_category_by_path(l["category"]),
+                                 l["memo"], l["amount_cents"])
+                                for l in r.get("splits") or []],
+                    ))
                 imported += 1
         return {"imported": imported, "skipped": skipped}
 

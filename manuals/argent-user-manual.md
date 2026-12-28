@@ -6,7 +6,7 @@ menu, every dialog field, every rule the program enforces, a hands-on
 tutorial that takes you from an empty file to a fully set-up, reconciled,
 budgeted money file, and a troubleshooting guide.*
 
-*Written for Argent V0.16.0 — detailed edition 4.*
+*Written for Argent V0.18.0 — detailed edition 4.*
 
 *What this edition adds: a one-page quick start; screenshots of every
 major window (from the app's own offscreen captures); a recipes chapter
@@ -24,11 +24,8 @@ If you read nothing else, read this.
 
 ![The main window](../screenshots/01-main-window.png)
 
-1. **Open or create your file** — from the repository checkout:
-
-   ```bash
-   python3 -m argent ~/Documents/finances.money
-   ```
+1. **Open Argent.** The first time, it creates your file in
+   *Documents → Argent*; after that it opens the file you used last.
 
 2. **Create an account**: File → New Account… → name it, pick
    **Checking**, type today's *actual* bank balance as the opening
@@ -39,7 +36,8 @@ If you read nothing else, read this.
    Reconcile Account… → type the statement balance, tick the rows you
    see on the statement, and when the difference says **0.00** press
    Finish Reconcile.
-5. **Back up**: File → Save Backup Copy… Do it now, before you forget.
+5. **Relax about mistakes**: Edit → Undo takes back what you just did, and
+   Argent backs your file up every day (Section 15).
 
 That's the whole core loop — record, reconcile, back up. Everything
 else in this manual (budgets, bills, loans, investments, reports) hangs
@@ -65,7 +63,7 @@ off it.
 12. [Loans](#12-loans)
 13. [Investments](#13-investments)
 14. [Reports](#14-reports)
-15. [Backing up](#15-backing-up)
+15. [Undo and backups](#15-undo-and-backups)
 16. [Money amounts and dates](#16-money-amounts-and-dates)
 17. [The monthly rhythm](#17-the-monthly-rhythm)
 18. [Recipes: the awkward cases](#18-recipes-the-awkward-cases)
@@ -100,7 +98,9 @@ Appendices:
 | Track a car loan or bond | **Loans → Loans…** |
 | Track shares/unit trusts | **Investing → Portfolio…** (on an investment account) |
 | See the whole picture | **Reports → Reports…** |
-| Make a safety copy | **File → Save Backup Copy…** |
+| Take back the last change | **Edit → Undo** |
+| Go back to an earlier day | **File → Restore from Backup…** |
+| Make a copy for another disk | **File → Save Backup Copy…** |
 
 Every window also closes with the standard **Esc** key; every dialog's
 default button activates with **Return**. These are the usual macOS/Qt
@@ -123,7 +123,13 @@ plain SQLite database:
 
 ### Launching
 
-From the repository checkout:
+Open **Argent** from Applications. It opens the file you used last; the
+first time, it creates *Documents → Argent → argent.money*. You can also
+double-click a `.money` file, or use **File → Open…** and **File → New
+File…**. Argent works on one file at a time, and refuses to open a file that
+another copy of Argent has open.
+
+If you run it from the source code instead, from the repository checkout:
 
 ```bash
 cd argent          # the repository root (the package is argent/)
@@ -137,14 +143,15 @@ Or, if you installed the package (`pip install .`):
 argent ~/Documents/finances.money
 ```
 
-Argent has no preferences file and no hidden state: give it the same file
-path every time and you get the same money file. There is deliberately no
-"recent files" list — the file *is* the document.
+The only thing Argent remembers outside the file is which file you used
+last — the file *is* the document. If that file has been moved or is damaged,
+Argent says so and offers your backups; it never starts an empty file in its
+place.
 
 > **Tip:** keep the `.money` file somewhere that is backed up (Documents,
 > iCloud Drive, Dropbox). Because sync services upload file *snapshots*,
 > close Argent before walking away from the Mac if the file is synced —
-> see [Troubleshooting](#18-troubleshooting).
+> see [Troubleshooting](#22-troubleshooting).
 
 ### What is intentionally absent
 
@@ -218,13 +225,15 @@ Argent tells you; it never creates half-filled rows.
 
 | Menu | Items |
 |---|---|
-| **File** | New Account… · Delete Account… · — · Import… · — · Save Backup Copy… · — · Quit |
+| **File** | New File… · Open… · — · New Account… · Delete Account… · — · Import… · — · Save Backup Copy… · Restore from Backup… · — · Quit |
+| **Edit** | Undo |
 | **Account** | Reconcile Account… · Clear Reconciliation… |
 | **Bills** | Bills & Deposits… |
 | **Budget** | View Budget… · Categories… |
 | **Investing** | Portfolio… |
 | **Loans** | Loans… |
 | **Reports** | Reports… |
+| **Help** | User Manual · About Argent |
 
 Every feature window is modal: when it is open, the main window waits.
 Closing a feature window refreshes the account tree and register
@@ -278,7 +287,8 @@ about it before you confirm:
   the matching legs in *other* accounts survive as ordinary transactions
   with the transfer marking removed.
 
-Deleting is permanent. Make a backup first (Section 15). If you only want
+**Edit → Undo** brings the account back if you change your mind
+(Section 15). If you only want
 an account out of sight while keeping its history, don't delete it — net
 worth includes it as long as it exists.
 
@@ -342,6 +352,10 @@ plus OK/Cancel. The dialog *stays open* if something is wrong (bad
 amount, impossible date) so you can fix it in place; it closes only when
 the edit is valid.
 
+A transaction imported with split categories shows **Split** in the
+register. Editing it keeps the split lines (and so the amount); choose a
+single category instead to replace them.
+
 Two kinds of rows cannot be edited here, and Argent tells you so:
 
 - **transfer legs** — change the amount in one account and the other
@@ -353,11 +367,11 @@ Two kinds of rows cannot be edited here, and Argent tells you so:
 
 ### Deleting a transaction
 
-Right-click → **Delete Transaction**. There is no confirmation and no
-undo — this is the same operation as Money's, and it is why the backup
-command exists. If the row was one leg of a transfer, the leg in the
-*other* account survives as an ordinary transaction (the
-`Transfer to/from` payee text stays, so you can spot it and decide).
+Right-click → **Delete Transaction**. Argent asks once; **Edit →
+Undo** takes it back. If the row was one leg of a
+transfer, the question names the other account: the leg there survives as an
+ordinary transaction and counts as income or spending until you delete it
+too. A buy whose units were sold later cannot be deleted before that sale.
 
 ### Sign conventions, once and for all
 
@@ -426,12 +440,12 @@ Open with **Budget → Categories…**
 
 ### The two-level structure
 
-Like Money, categories have at most two levels: a parent (*Food*) and
-children (*Food : Groceries*). The dialog lists every category with its
+Like Money, categories are used as a parent (*Food*) and children
+(*Food : Groceries*). The dialog lists every category with its
 parent and income/expense flag. Three rules govern the structure:
 
-- only **leaf** categories (no children) can be assigned to transactions,
-  carry budgets, or receive split history;
+- prefer **leaf** categories (no children) for transactions and budgets. A
+  parent can be assigned too; the budget then shows it on a row of its own;
 - every category is flagged **income** or **expense** — this decides which
   side of the Cash Flow report it lands on and how budget variance is
   computed;
@@ -484,7 +498,8 @@ starting point  =  opening balance  +  sum of all transactions already marked R
 difference      =  statement balance  −  (starting point + sum of ticked items)
 ```
 
-Finish only when the difference is exactly **0.00**; every ticked
+Argent needs a readable statement balance before it finishes. Finish only
+when the difference is exactly **0.00**; every ticked
 transaction becomes **R**. The next reconciliation starts from the *new*
 last-reconciled point, so statement #2, #3 and beyond stay arithmetically
 correct — this was a classic bug in early personal-finance apps, and
@@ -559,6 +574,13 @@ preview shows the parsed rows before anything touches your data.
   (Section 6). `L` plain categories are matched against your tree by
   `Parent : Child` name.
 - Cleared marks (`C`/`c`/`R`) on `C` lines are respected.
+- Split records (`S`/`E`/`$` lines) keep one category per line in reports
+  and budgets. A split line that is a transfer becomes a transfer of its own.
+- A file that covers several accounts (`!Account` sections) sends each
+  transaction to the Argent account of the same name; the preview lists
+  them. All of them must exist first. A file with one account goes to the
+  account you chose, whatever the file calls it.
+- Two-digit years more than ten years ahead are read as 19xx.
 
 **OFX** (SGML statements)
 - `<STMTTRN>` blocks: `DTPOSTED`, `TRNAMT`, `NAME`, `MEMO`, `TRNTYPE`.
@@ -569,10 +591,17 @@ preview shows the parsed rows before anything touches your data.
 - It's one statement per file — import into the matching account.
 
 **CSV** (plain spreadsheet export)
-- Argent asks you to **map the columns** (Section "CSV mapping" below).
+- Argent finds the table by itself: account details above it are passed
+  over, and a file without column names is read by what its columns hold.
+- It then **maps the columns** for you. Check the result in the preview
+  (Section "CSV mapping" below).
 - The delimiter (comma/semicolon/tab) is sniffed automatically.
-- The file is read inside the error handler: an unreadable file produces
-  a message, not a crash.
+- Dates may also be written `20260105`, `05Jan2026` or `5 January 2026`.
+- Lines that only state a balance or a total are left out, and listed under
+  the preview.
+- If the file has a running balance, Argent compares the amounts with it and
+  says so under the preview. If the balance shows that the file writes money
+  out as a plus, the amounts are turned round.
 
 #### CSV mapping
 
@@ -583,24 +612,28 @@ For each available field, choose which column holds it:
 | Date | the date (order per the date-order picker) |
 | Payee | the counterparty name |
 | Amount | a single signed amount column |
-| *or* Debit + Credit | two positive-amount columns |
+| *or* Debit + Credit | two columns; debits may be all positive or all negative |
 | Memo | your bank's reference/description |
 | Category | optional; matched by name against your tree |
+| Fee on top of the amount | charges the bank takes in addition to the amount. Argent chooses it only if the running balance shows that they are extra, and says so if it cannot tell |
+| Balance | the bank's running balance, only used to check the amounts |
 
-The mapping is guessed from the header row; check it against the
-preview. **"Has header row"** — if the first line is column names
-(`Date, Description, Amount`), make sure the header is excluded.
+**"The table starts with column names"** is ticked if the first line of the
+table names the columns (`Date, Description, Amount`) and is not a
+transaction.
 
 ### The Skip-duplicates guard
 
 On by default. A row that *exactly* matches an existing transaction —
-same date, same payee, same amount — is counted and skipped. This makes
+same date, same amount, and the same payee or (for transfers) the same
+other account — is counted and skipped. This makes
 re-importing the same statement (or importing overlapping date ranges)
 harmless: the summary reads "Imported 0, 12 duplicates skipped".
 
-Turn it off only if you genuinely have two identical same-day
-transactions (e.g. two identical ATM withdrawals) — with it off, every
-row is imported, duplicates and all.
+Two identical same-day transactions in one file (e.g. two ATM withdrawals)
+are both imported: each existing transaction accounts for only one row. Turn
+the guard off only to import rows that Argent wrongly takes for ones you
+already have — with it off, every row is imported, duplicates and all.
 
 ### Atomicity: all or nothing
 
@@ -621,11 +654,18 @@ reconciliation (Section 8) is then mostly **Check All** + difference 0.00.
 
 ### South African bank CSV vocabulary
 
-CSV export headers from South African banks are idiosyncratic — dates in
-`DD/MM/YYYY`, amounts split into separate debit and credit columns,
-payee names buried in a "description" that also carries reference
-numbers. When mapping (Section "CSV mapping" above), these are the
-typical pairings:
+Every bank lays out its CSV file differently. These layouts have been tested,
+with samples made after published examples and not with a real statement:
+
+| Bank | Layouts read without any mapping | Based on |
+|---|---|---|
+| FNB | Transaction history, historical and interim downloads; the statement CSV whose lines start with a number (it dates transactions `25 Sep`, and Argent takes the year from the statement period) | published examples |
+| Absa | `Date, Description, Amount, Balance`; Business Integrator | published examples |
+| Standard Bank | The CSV whose lines start with `HIST`; the statement of account | published examples |
+| Nedbank | Four lines of account details, then date, description, amount and balance without column names | a description only; the date style was not stated |
+| Capitec, Discovery Bank | No example was found. Argent uses the column names and the running balance, so check the preview | nothing yet |
+
+For any other file, these are the typical pairings:
 
 | The bank's column header | Map it to Argent's | Notes |
 |---|---|---|
@@ -633,7 +673,7 @@ typical pairings:
 | `Description` / `Narrative` / `Details` | Payee (and/or Memo) | Descriptions often read `POS PURCHASE 06/11 PICK N PAY 4471`; the payee ends up with the full string — the preview shows exactly what you'll get |
 | `Amount` (one signed column) | Amount | Negative for debits in most exports — check one row in the preview |
 | `Debit` + `Credit` (two columns) | Debit / Credit | Map both; Argent combines them |
-| `Balance` | *(unmapped — Argent computes its own)* | |
+| `Balance` | Balance | Only used to check the amounts; Argent computes its own |
 
 Two habits that prevent 90% of import trouble:
 
@@ -644,8 +684,8 @@ Two habits that prevent 90% of import trouble:
    amount; if the preview shows it correctly, the mapping is almost
    certainly right.
 
-If the bank offers **QIF as well as CSV, prefer QIF** — it carries
-cleaner payee/category fields and no mapping step.
+If the bank offers **OFX or QIF as well as CSV, prefer OFX, then QIF**: there
+are no columns to map, and OFX dates cannot be misread.
 
 ---
 
@@ -658,7 +698,8 @@ cleaner payee/category fields and no mapping step.
 ![The Budget window](../screenshots/02-budget.png)
 
 Pick **month and year** at the top. The grid shows one row per
-*budgetable* category (leaf categories only) and three columns:
+*budgetable* category and three columns. Those are the categories without
+subcategories, plus any parent that has a budget or transactions that month:
 
 | Column | Meaning | Editable? |
 |---|---|---|
@@ -678,8 +719,8 @@ Pick **month and year** at the top. The grid shows one row per
 
 One click clones *every* budget line from the previous month into the
 month shown. The usual monthly rhythm: open the new month, copy, tweak a
-line or two, done. (Copying a month onto itself is a no-op, guarded —
-it won't wipe the month.)
+line or two, done. (Copying a month onto itself, or copying a month that
+has no budgets, changes nothing.)
 
 ### What counts toward "Actual"
 
@@ -723,8 +764,9 @@ window shows the next 45 days of upcoming occurrences.
 
 ### Due-date semantics (important)
 
-- The **next due date** is never in the past: if you missed a month, the
-  item shows the *next* upcoming occurrence, not the stale one.
+- A missed occurrence **stays in the list as overdue**, in red, until you
+  pay or skip it. If you missed several months, they come up one at a time,
+  oldest first. Months from before you created the bill are never overdue.
 - **Pay Selected posts the transaction on its due date**, not on today.
   History stays truthful — last month's debit order lands on the first of
   last month even if you clicked on the ninth.
@@ -787,21 +829,22 @@ a loan shows:
   February, the 31st of March…).
 - Interest each period = balance × monthly rate, rounded down to the
   cent; the rest of the payment is principal.
-- The **last payment absorbs rounding dust**: if integer cents leave a
-  few cents unpaid, the final payment is slightly larger (or smaller) —
-  never a phantom 61st row.
+- The **last payment absorbs rounding dust**: what rounding leaves unpaid
+  at the end of the term goes into the final payment — never a phantom 61st
+  row. After extra principal, the last payment is simply smaller.
 - If the interest for one month exceeds the configured payment, the
   schedule stops rather than pretending the loan amortizes.
 
 ### Recording a payment: **Record Payment…**
 
-1. Enter the payment amount. If it differs from the schedule's payment
+1. Enter the **date** (today unless you change it) and the payment amount.
+   If the amount differs from the schedule's payment
    (rate changes, bank rounding), that's fine — the split is recomputed
    from the *actual* amount.
-2. You're next offered **extra principal** (leave blank or 0 for none).
+2. Optionally enter **extra principal** (leave blank or 0 for none).
    Extra principal is applied *after* that month's interest, directly to
    the balance, and shortens the loan: the payment stays the same, the
-   term shrinks. **Cancel** at this prompt aborts the whole payment.
+   term shrinks.
 3. The payment is recorded with its number and date, and (if linked)
    posted to the account as a withdrawal.
 
@@ -811,7 +854,7 @@ Guards, in the order you'll meet them:
 |---|---|
 | Payment smaller than the month's interest | Refused: "payment does not cover this month's interest" |
 | Payment exactly pays off the loan | Loan closes; balance 0; further payments refused |
-| Payment **larger** than payoff | **Capped at the exact payoff** (interest + balance). The account is debited only for what the loan absorbed. Same as Money's payoff behaviour. |
+| Payment **larger** than payoff | **Capped at the exact payoff** (interest + balance). The account is debited only for what the loan absorbed. |
 | Paying a closed loan | Refused: "loan already paid off" |
 
 The schedule regenerates from the current balance each time, so extra
@@ -845,10 +888,13 @@ Select the account at the top of the Portfolio window.
 - **Buy…** — units (any decimal, e.g. `12.5`), **price per unit**, fee
   (default 0.00), date. Cash leaves the account by
   `units × price + fee`.
-- **Sell…** — same fields. You cannot sell more units than you hold in
-  that account; the guard tells you exactly how many you have. Proceeds
+- **Sell…** — same fields. You cannot sell more units than you held in
+  that account on the date of the sale; the guard tells you how many. Proceeds
   `units × price − fee` return as cash.
 - **Dividend…** — a cash amount into the account (no units).
+
+Prices per unit can have up to six decimals (`1.2345`), as unit trusts
+do; only the total is rounded to cents.
 
 All trades carry the date you enter — Argent never silently re-dates
 them. Guards: units and price must be positive, fees non-negative, and
@@ -860,9 +906,12 @@ to poison the cost basis.
 Securities are valued at their **latest recorded price** (for net worth,
 holdings and reports).
 
-- **Update Prices…** — enter one security's price by hand, or paste a
+- **Update Prices…** — enter one security's price by hand, or import a
   CSV: `symbol,price` (dated today) or `symbol,price,date`, either column
   order (`symbol,date,price` also detected), any money format per price.
+  Pick day/month or month/day for dates like `03/04/2026`. Prices with a
+  decimal comma need quotes or semicolon-separated columns; otherwise
+  `12,50` is ambiguous and the file is refused.
   A genuine header row (`symbol,price,date`) is skipped; a *malformed*
   first data row is an error, not a header. Existing prices for the same
   date are updated (not duplicated). The whole file is one transaction —
@@ -876,8 +925,8 @@ Per security: units held, average cost basis, current market value,
 **unrealized** gain/loss (would you win or lose if you sold now) and
 **realized** gain/loss (what you actually banked on past sells). Each
 gain/loss column colours red independently when negative. Average cost
-basis is the weighted average of your buys — the standard, and what
-Money used.
+basis is the weighted average of your buys. Tax rules, and other programs,
+may use another method (such as first in, first out), so gains can differ.
 
 **Net worth** (Section 14) automatically includes the market value of all
 holdings at latest prices, in every account, archived or not.
@@ -897,7 +946,8 @@ month+year for spending, year for cash flow, and month ranges
 
 - **What it answers:** where did the money go?
 - **Parameters:** month (or whole year).
-- **Rules:** transfers and income are excluded; withdrawals only.
+- **Rules:** transfers and income are excluded; refunds reduce their
+  category's total.
   Uncategorised withdrawals are gathered into an **"Uncategorized"**
   slice so nothing hides. Expense categories by their nature; the pie
   is shares of the total spend.
@@ -909,9 +959,10 @@ month+year for spending, year for cash flow, and month ranges
 
 - **What it answers:** income vs expenses, month by month.
 - **Parameters:** year.
-- **Rules:** per calendar month, deposits into expense categories and
-  withdrawals from income categories are *excluded* from the wrong side
-  (sign mistakes don't create phantom income); transfers excluded.
+- **Rules:** per calendar month, the category decides the side: a refund
+  into an expense category lowers expenses, and a withdrawal from an income
+  category lowers income. Uncategorised amounts go by their sign; transfers
+  excluded.
 - **Data tab:** Month | Income | Expenses | Net.
 
 ### Net Worth (line)
@@ -934,7 +985,29 @@ a report can never disagree with the register by a rounding cent.
 
 ---
 
-## 15. Backing up
+## 15. Undo and backups
+
+### Undo
+
+**Edit → Undo** takes back the last change, up to ten in a row. The menu
+says what it will undo, e.g. *Undo Delete Account*. Everything done in one
+visit to a window (Bills, Loans, Budget, Portfolio, Categories, Import,
+Reconcile) is one step. Undo works until you quit; after that, use a backup.
+
+### Automatic backups
+
+Argent backs up your file by itself, in the folder **Argent Backups** next to
+it:
+
+- the first time you open it each day, before anything changes. The last 30
+  of these are kept, and the first of every month for good;
+- each time you quit.
+
+They protect you from mistakes and from a damaged file, but they are on the
+same disk. For a lost or broken Mac you need Time Machine, or a copy on
+another disk:
+
+### A copy for another disk
 
 **File → Save Backup Copy…**
 
@@ -944,26 +1017,27 @@ a report can never disagree with the register by a rounding cent.
   snapshot that is **safe to take while the app is open and the file in
   use**. No need to close anything.
 - The status bar confirms "Backup saved: …". If the write fails (disk
-  full, permissions), you get an error, not silence.
+  full, permissions), you get an error, not silence. The file you have open
+  cannot be its own backup.
 
 ### Restoring
 
-Restoring is just opening the backup file:
+**File → Restore from Backup…** lists the automatic backups; pick one, or
+choose **Other File…** for a copy you made yourself. Argent keeps what you had
+before in the backup folder, so a restore can itself be taken back. If your
+file cannot be opened at all, Argent offers the same list when it starts.
 
-```bash
-python3 -m argent ~/Documents/finances-2026-11-29.money
-```
-
-to inspect it, or — if the working file is damaged — close Argent,
-rename the backup over the working file, and reopen. Old files opened by
+To only look at a backup, open it with **File → Open…**, then open your own
+file again afterwards. Old files opened by
 newer Argent versions migrate on open, so a year-old backup still opens
 in today's version.
 
-### When to back up
+### Who can read your file
 
-- after any big batch of entry or import;
-- **before** deleting an account, loan or bill;
-- after each reconciliation (a reconciled month is worth locking in).
+Only your own user account on the Mac: Argent sets this on the file and its
+backups. The file is not encrypted, so also turn on FileVault (System
+Settings → Privacy & Security, or System Preferences → Security & Privacy on
+macOS 12), and take care where you send copies.
 
 ---
 
@@ -1405,12 +1479,10 @@ reverts to **C**, nothing deleted. Reconcile again to restore.
 - *Salary*: deposit, payee `Salary Co`, 28,000.00, day 25, account
   `ABSA Current`.
 
-The list shows the next occurrence of each (never a past date). Select
+The list shows the next occurrence of each. Select
 *Rent* → **Pay Selected**: the transaction appears in `ABSA Current`
-**on its due date**. Now select it and press Pay Selected *again* —
-refused: that occurrence is already paid, and the message says exactly
-which date is next. That refusal is the guard that keeps your balance
-real.
+**on its due date**, and the list moves on to next month, so the same
+occurrence cannot be paid twice.
 
 Try **Skip Selected** on *Salary*: its due date rolls forward a month,
 no transaction written.
@@ -1431,8 +1503,7 @@ extra principal blank. The payment posts to `ABSA Current` as
 Now **Record Payment…** with `999999` — a wild overpayment. Instead of
 taking R999,999 out of your account, Argent **caps the payment at the
 exact payoff**: check the loan (balance 0, closed) and the account (only
-the payoff amount left it). This is the V0.15.2 guard doing its job —
-Money behaved the same way.
+the payoff amount left it). This is the V0.15.2 guard doing its job.
 
 ### Step 9 — An investment
 
@@ -1442,7 +1513,7 @@ Create an **Investment** account `Broker`, opening balance `20,000.00`
 
 1. **Buy…**: security `ALSI`, units `100`, price per unit `180.00`, fee
    `100.00`. Cash drops by R18,100.00.
-2. **Update Prices…**: paste the CSV
+2. **Update Prices…**: import a CSV file with
    `symbol,price` then `ALSI,187.50` (or type it by hand).
 3. The holdings grid: 100 units, cost R18,100.00, market value
    R18,750.00, **unrealized +R650.00**, cash ≈ R1,900.00.
@@ -1452,8 +1523,7 @@ Create an **Investment** account `Broker`, opening balance `20,000.00`
 
 Check **Reports → Net Worth**: the broker's market value is in, the
 credit card subtracts, the remaining car loan balance is *not* (a loan
-is tracked in the Loans window, not as an account) — this is the same
-convention Money used.
+is tracked in the Loans window, not as an account).
 
 ### Step 10 — Read your position
 
@@ -1507,16 +1577,22 @@ start your real file exactly the same way.
 | **"bill is inactive"** | The bill was deactivated; reactivate or delete it. |
 | **"payment does not cover this month's interest"** | The loan's monthly interest exceeds the amount entered; check the schedule's interest column. |
 | **"loan already paid off"** | Balance is zero — nothing more to record. |
-| **"cannot sell N units: only M held"** | Selling is capped at holdings, per account. |
+| **"cannot sell N units: only M held"** | Selling is capped at what the account held on the sale date. |
+| **"units from this buy were sold later"** | Delete the sale first, then the buy. |
+| **"This file covers several accounts…"** | Create an account for each name in the QIF file, or export one account at a time. |
 | **Category won't delete** | It's in use (transactions, splits, budgets, payee memories, bills, subcategories); the message lists what blocks it. Reassign first. |
 | **Account won't delete** | Survey the warning: loans/bills detach automatically, transfers partially survive — read Section 4 and back up first. |
 | **Budget shows a 100× too-large amount** | You typed `150,00` in an older version; V0.14 fixed the decimal-comma budget cells — check the version, then correct the cell. |
 | **Two Macs, one synced file** | Close Argent on one machine before opening on the other; let sync settle in between. Never run two copies on one file at once. |
 | **A backup won't open** | It's a complete file — open it directly (`python3 -m argent backup.money`). If it was interrupted mid-write, use the previous backup. |
+| **"… is damaged and cannot be read"** | Choose **Restore from Backup…** in the message. The damaged file is kept in the backup folder. |
+| **"… is not at … any more"** | The file was moved or renamed. Choose **Open Another File…** and find it. |
+| **"… is already open in another Argent window"** | Use the window that is open, or quit it first. |
+| **"… was last used with a newer version"** | Install the latest Argent. |
+| **"Something went wrong"** | The last action was cancelled and your saved data is safe. The message names a log file to send to whoever helps you. |
 
-If something crashes: the test suite (`python3 run_tests.py`) is the
-fastest health check, and File → Save Backup Copy before risky
-operations means you can always roll back.
+For the person who helps: the test suite (`python3 run_tests.py`) is the
+fastest health check of the program itself.
 
 ---
 
@@ -1607,8 +1683,7 @@ bug: run the suite and report it.
 
 Every new money file is seeded with this tree (the exact names — rename
 freely, but imports match by these names). A category with children is
-a parent: it organises, but only the **leaves** can be assigned,
-budgeted or receive history.
+a parent: it organises; prefer the **leaves** for transactions and budgets.
 
 **Expense categories**
 
@@ -1723,10 +1798,11 @@ finance app; each has a regression test.
 
 | Refusal | Why |
 |---|---|
-| Selling more units than held (per account) | Negative holdings would poison average-cost basis forever |
+| Selling more units than held (per account, on the sale date), or deleting a buy that was sold | Negative holdings would poison average-cost basis forever |
 | Zero/negative units or price; negative fee | Trades must be real |
 | Negative price on manual update | A negative valuation breaks net worth |
 | Prices CSV: malformed first data row | Treated as an error, not silently skipped as a "header" |
+| Prices CSV: unquoted decimal comma | `12,50` would be stored as 12.00 |
 | Bad price row in a CSV batch | Whole batch refused, securities created for earlier rows removed |
 
 ### Budgets
@@ -1734,7 +1810,7 @@ finance app; each has a regression test.
 | Refusal | Why |
 |---|---|
 | Month not `YYYY-MM` (`2026-1`, `2026-0`) | The month string is matched by prefix everywhere; a sloppy month matches the wrong rows |
-| Copying a month onto itself | Would wipe the budget lines before re-reading them |
+| Copying a month onto itself, or an empty month | Would wipe the budget lines |
 
 ### Categories
 
@@ -1749,6 +1825,7 @@ finance app; each has a regression test.
 |---|---|
 | Starts from the last reconciled balance, not the opening balance | Statement #2+ would never balance otherwise |
 | Clear Reconciliation only downgrades R → C | Never deletes; the redo is a fresh pass |
+| Blank or unreadable statement balance refused | There would be nothing to check against |
 | Difference shown live | You finish only at exactly 0.00 |
 
 ---
@@ -1772,14 +1849,14 @@ would still be trivially recoverable.
 | `splits` | split lines per transaction (category, memo, cents) |
 | `budgets` | one row per category per `YYYY-MM` |
 | `securities` | symbols |
-| `prices` | one price per security per date (integer cents) |
+| `prices` | one price per security per date (cents, with a fraction where the quote has one) |
 | `loans`, `loan_payments` | loan terms and the payments actually made |
 | `bills` | recurring reminders, day-of-month, last-posted date |
 
 ### The invariants the schema itself enforces
 
-- every amount is an **integer number of cents** — there is no rounding
-  column, no float anywhere in the money path;
+- every amount is an **integer number of cents**; only prices per unit may
+  hold fractions of a cent, and `units × price` is rounded to whole cents;
 - every date is a strict `YYYY-MM-DD` string, validated at the boundary
   before it is ever stored;
 - `status` is constrained to `n`/`c`/`r` by the database itself;
@@ -1820,7 +1897,7 @@ is a deliberate decision at the time of writing, not an oversight.)
 | Not in Argent | Workaround / rationale |
 |---|---|
 | **Register search or filter** | Scroll, or narrow by date via a report's data tab. (Planned for a future version.) |
-| **Transaction splits in the UI** | The database supports splits, but no window to create them yet; assign one category per transaction meanwhile. |
+| **Creating splits by hand** | Splits arrive through QIF import and count in reports and budgets, but no window creates them yet; assign one category per transaction meanwhile. |
 | **Editing a bill or loan** | Delete and recreate — a few seconds, and history stays honest. |
 | **Account archiving** | An `archived` flag exists in the file, but no menu command yet; keep old accounts (net worth includes them) or delete them (Section 4). |
 | **Report export / printing** | The data tabs transcribe directly; the whole `.money` file is readable by any SQLite tool (Appendix C). |

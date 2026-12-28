@@ -45,23 +45,23 @@ class CategoriesDialog(QDialog):
         self.tree.clear()
         self._items = {}
         cats = self.repo.categories()
-        # pass 1: roots, pass 2: children (parents may sort after children
-        # alphabetically, so a single loop silently dropped some children)
+        # walk down from the top level, so that every category is placed after
+        # its parent whatever the depth or alphabetical order
+        children: dict = {}
         for cat in cats:
-            if cat["parent_id"] is None:
-                item = QTreeWidgetItem(self.tree, [
-                    cat["name"], "Income" if cat["income"] else "Expense"
-                ])
+            children.setdefault(cat["parent_id"], []).append(cat)
+
+        def add(parent_item, parent_id):
+            for cat in children.get(parent_id, []):
+                kind = ""
+                if parent_id is None:
+                    kind = "Income" if cat["income"] else "Expense"
+                item = QTreeWidgetItem(parent_item, [cat["name"], kind])
                 item.setData(0, Qt.UserRole, cat["id"])
                 self._items[cat["id"]] = item
-        for cat in cats:
-            if cat["parent_id"] is not None:
-                parent_item = self._items.get(cat["parent_id"])
-                if parent_item is None:
-                    continue
-                item = QTreeWidgetItem(parent_item, [cat["name"], ""])
-                item.setData(0, Qt.UserRole, cat["id"])
-                self._items[cat["id"]] = item
+                add(item, cat["id"])
+
+        add(self.tree, None)
         self.tree.expandAll()
 
     def _selected_id(self):
@@ -83,20 +83,11 @@ class CategoriesDialog(QDialog):
         name, ok = QInputDialog.getText(self, "Add Subcategory", "Name:")
         if not ok or not name.strip():
             return
-        parent = self.repo.conn.execute(
-            "SELECT income FROM categories WHERE id = ?", (parent_id,)
-        ).fetchone()
         try:
-            self.repo.conn.execute(
-                "INSERT INTO categories (name, parent_id, income) VALUES (?, ?, ?)",
-                (name.strip(), parent_id, parent["income"]),
-            )
-        except Exception:
-            self.repo.conn.rollback()
-            QMessageBox.warning(self, "Categories",
-                                "A category with that name already exists there.")
+            self.repo.add_category(name, parent_id)
+        except ValueError as e:
+            QMessageBox.warning(self, "Categories", str(e))
             return
-        self.repo.conn.commit()
         self._reload()
 
     def add_root(self):
@@ -109,16 +100,10 @@ class CategoriesDialog(QDialog):
         if not ok:
             return
         try:
-            self.repo.conn.execute(
-                "INSERT INTO categories (name, parent_id, income) VALUES (?, NULL, ?)",
-                (name.strip(), 1 if kind == "Income" else 0),
-            )
-        except Exception:
-            self.repo.conn.rollback()
-            QMessageBox.warning(self, "Categories",
-                                "A category with that name already exists.")
+            self.repo.add_category(name, income=kind == "Income")
+        except ValueError as e:
+            QMessageBox.warning(self, "Categories", str(e))
             return
-        self.repo.conn.commit()
         self._reload()
 
     def rename(self):
@@ -132,16 +117,10 @@ class CategoriesDialog(QDialog):
         if not ok or not name.strip():
             return
         try:
-            self.repo.conn.execute(
-                "UPDATE categories SET name = ? WHERE id = ?",
-                (name.strip(), cat_id),
-            )
-        except Exception:
-            self.repo.conn.rollback()
-            QMessageBox.warning(self, "Categories",
-                                "A category with that name already exists.")
+            self.repo.rename_category(cat_id, name)
+        except ValueError as e:
+            QMessageBox.warning(self, "Categories", str(e))
             return
-        self.repo.conn.commit()
         self._reload()
 
     def delete(self):
