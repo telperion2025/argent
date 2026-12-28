@@ -20,7 +20,8 @@ Argent — a personal finance manager for macOS, modelled on Microsoft Money Plu
   (transfers excluded from spending and cash flow; credit balances subtracted in net worth)
 - Import (File → Import…): QIF, OFX/QFX bank statements and CSV with:
   - live preview of parsed transactions before import
-  - CSV column-mapping with header-based guessing, header on/off, debit/credit columns
+  - CSV column-mapping guessed from the names or the contents, header on/off,
+    debit/credit columns, and a check against the bank's running balance
   - QIF categories matched to your category tree; OFX DEBIT amounts normalised
   - duplicate detection (same date/payee/amount, or same transfer, skipped on
     re-import; identical rows within one file are kept)
@@ -91,6 +92,7 @@ argent/
   core/reports.py       spending, cash flow, net worth queries
   ui/reports_window.py  reports window with QtCharts visualisations
   core/importers.py     QIF / OFX / CSV parsers
+  core/csv_layout.py    finds the table and its columns in a bank's CSV
   ui/import_dialog.py   import dialog with preview and CSV column mapping
   core/investments.py   securities, prices, holdings with avg cost basis
   ui/portfolio_window.py portfolio window: holdings, trades, price history
@@ -139,7 +141,11 @@ Run the full harness (core unit tests + compile check of every source file):
   files and backups are readable by their owner only. Two copies of Argent
   cannot open one file. File → New File… and Open…, the last file reopens,
   the manual is in the Help menu, and unexpected errors are shown and logged.
-  Statements in the older Windows encoding import correctly. The Mac app is
+  Statements in the older Windows encoding import correctly. CSV files from
+  FNB, Absa, Standard Bank and Nedbank are read as those banks lay them out:
+  account details above the table, no column names, dates such as `20260105`
+  and `05Jan2026`, balance lines; amounts are compared with the bank's running
+  balance (`core/csv_layout.py`, tests/test_bank_formats.py). The Mac app is
   built and tested on macOS by GitHub Actions (`packaging/`).
 - V0.17.0 codebase-review fixes. The test harness imports the renamed package
   again (the whole suite failed to load since V0.16.0). Data loss: copying an

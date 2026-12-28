@@ -30,6 +30,11 @@ def _money_to_decimal(value: str, price: bool = False) -> Decimal:
     unit prices can have more than two decimals, amounts cannot."""
     # \s covers the non-breaking spaces some banks use as thousands separators
     s = re.sub(r"\s", "", value).replace("\u2212", "-")  # typographic minus
+    # "150.00Cr" is money in, "150.00Dr" money out
+    marker = re.search(r"(cr|dr)$", s, re.IGNORECASE)
+    if marker:
+        amount = _money_to_decimal(s[:-2], price)
+        return -abs(amount) if marker.group().lower() == "dr" else amount
     neg = (s.startswith("-") or s.startswith("(")
            or s.endswith("-") or s.endswith(")"))
     v = s.lstrip("-(").rstrip("-)")
@@ -80,10 +85,25 @@ def _price_to_cents(value: str) -> int | float:
     return int(cents) if cents == cents.to_integral_value() else float(cents)
 
 
+_MONTHS = ("january", "february", "march", "april", "may", "june", "july",
+           "august", "september", "october", "november", "december")
+
+
 def _parse_date(raw: str, prefer: Optional[str] = None) -> str:
     """Parse a date in common QIF/CSV formats into ISO. prefer: 'dmy' or 'mdy'."""
     raw = raw.strip().strip("'")
-    m = re.match(r"^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$", raw)
+    raw = re.sub(r"[T ]\d{1,2}:\d{2}.*$", "", raw)  # a time of day
+    m = re.match(r"^(\d{1,2})[-/ ]?([A-Za-z]{3,9})[-/ ]?(\d{4}|\d{2})$", raw)
+    if m:  # 5 Jan 2026, 05Jan2026, 05-January-26
+        name = m.group(2).lower()
+        if name == "sept":
+            name = "sep"
+        for number, month in enumerate(_MONTHS, 1):
+            if month.startswith(name):
+                raw = f"{m.group(1)}/{number}/{m.group(3)}"
+                prefer = "dmy"
+    m = (re.match(r"^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$", raw)
+         or re.match(r"^((?:19|20)\d{2})(\d{2})(\d{2})$", raw))
     if m:
         y, mo, d = m.groups()
         try:
@@ -286,14 +306,45 @@ def parse_ofx(text: str) -> list[dict]:
 
 # ---- CSV -------------------------------------------------------------------
 
+# Lines that state a balance instead of a transaction. Banks put them among
+# the transactions, sometimes with the balance in the amount column.
+_BALANCE_LINE = re.compile(
+    r"^\W*((open(ing)?|clos(e|ing))\s+balance"
+    r"|balance\s+(b/?f|c/?f|b/forward|c/forward|(brought|carried)\s+forward))\b",
+    re.IGNORECASE)
+_SUMMARY_WORDS = re.compile(r"\b(balance|totals?)\b", re.IGNORECASE)
+
+
 def sniff_dialect(sample: str) -> str:
     counts = {d: sample.count(d) for d in (",", ";", "\t", "|")}
     return max(counts, key=counts.get) or ","
 
 
+def read_csv_rows(text: str, delimiter: str) -> list[list[str]]:
+    """The lines of a CSV file that hold anything, with their cells trimmed."""
+    reader = csv.reader(io.StringIO(text), delimiter=delimiter,
+                        skipinitialspace=True)
+    rows = [[c.strip() for c in r] for r in reader]
+    return [r for r in rows if any(r)]
+
+
 def _is_positive(amount: str) -> bool:
     try:
         return _money_to_cents(amount) > 0
+    except ImportError_:
+        return False
+
+
+def _is_negative(amount: str) -> bool:
+    try:
+        return _money_to_cents(amount) < 0
+    except ImportError_:
+        return False
+
+
+def _is_nil(amount: str) -> bool:
+    try:
+        return not amount or _money_to_cents(amount) == 0
     except ImportError_:
         return False
 
@@ -304,12 +355,19 @@ def parse_csv(
     has_header: bool = True,
     delimiter: Optional[str] = None,
     date_pref: Optional[str] = None,
+    top: int = 0,
+    left_out: Optional[list] = None,
 ) -> list[dict]:
     """Parse CSV with a column mapping: keys date, payee, amount, memo, category
-    mapped to 0-based column indices. 'debit'/'credit' alternative to 'amount'."""
+    mapped to 0-based column indices. 'debit'/'credit' alternative to 'amount'.
+    'fee' is a charge that comes on top of the amount; 'balance' is the bank's
+    running balance, returned as "balance_cents".
+
+    top is the line where the table starts, not counting blank lines; what is
+    above it is ignored. Lines that state a balance or a total are not
+    transactions: they are added to left_out, if given."""
     delimiter = delimiter or sniff_dialect(text[:2000])
-    reader = csv.reader(io.StringIO(text), delimiter=delimiter)
-    rows_raw = [r for r in reader if any(c.strip() for c in r)]
+    rows_raw = read_csv_rows(text, delimiter)[top:]
     if not rows_raw:
         raise ImportError_("CSV file is empty")
     if has_header:
@@ -322,12 +380,32 @@ def parse_csv(
             return ""
         return row[idx].strip()
 
+    def not_a_transaction(row):
+        if _BALANCE_LINE.match(cell(row, "payee") or cell(row, "memo")):
+            return True
+        try:
+            _parse_date(cell(row, "date"), date_pref)
+            return False
+        except ImportError_:
+            return (all(_is_nil(cell(row, k))
+                        for k in ("amount", "debit", "credit", "fee"))
+                    or any(_SUMMARY_WORDS.search(c) for c in row))
+
     # Some banks write debits as negative numbers. If none is positive, that
     # is the file's convention; a negative among positives is a reversal.
     debit_sign = 1
     if not any(_is_positive(cell(r, "debit")) for r in rows_raw):
         debit_sign = -1
+    # Fees are a cost whichever way they are written.
+    fee_sign = 1 if any(_is_negative(cell(r, "fee")) for r in rows_raw) else -1
+    # Where only money in is marked, as in "150.00Cr", the rest is money out.
+    marks = {cell(r, "amount")[-2:].lower() for r in rows_raw}
+    unmarked_sign = -1 if "cr" in marks and "dr" not in marks else 1
     for i, row in enumerate(rows_raw):
+        if not_a_transaction(row):
+            if left_out is not None:
+                left_out.append(row)
+            continue
         try:
             def col(key):
                 return cell(row, key)
@@ -335,18 +413,24 @@ def parse_csv(
             amount_txt = col("amount")
             if amount_txt:
                 cents = _money_to_cents(amount_txt)
+                if amount_txt[-2:].lower() != "cr":
+                    cents *= unmarked_sign
             else:
                 debit = _money_to_cents(col("debit") or "0")
                 credit = _money_to_cents(col("credit") or "0")
                 cents = credit - debit_sign * debit
-            out.append({
+            cents += fee_sign * _money_to_cents(col("fee") or "0")
+            parsed = {
                 "date": date_iso,
-                "payee": col("payee"),
+                "payee": col("payee") or col("memo"),
                 "memo": col("memo"),
                 "amount_cents": cents,
                 "category": col("category"),
                 "status": "c",
-            })
+            }
+            if col("balance"):
+                parsed["balance_cents"] = _money_to_cents(col("balance"))
+            out.append(parsed)
         except ImportError_ as e:
             raise ImportError_(f"Row {i + 1}: {e}")
     return out

@@ -591,10 +591,17 @@ preview shows the parsed rows before anything touches your data.
 - It's one statement per file — import into the matching account.
 
 **CSV** (plain spreadsheet export)
-- Argent asks you to **map the columns** (Section "CSV mapping" below).
+- Argent finds the table by itself: account details above it are passed
+  over, and a file without column names is read by what its columns hold.
+- It then **maps the columns** for you. Check the result in the preview
+  (Section "CSV mapping" below).
 - The delimiter (comma/semicolon/tab) is sniffed automatically.
-- The file is read inside the error handler: an unreadable file produces
-  a message, not a crash.
+- Dates may also be written `20260105`, `05Jan2026` or `5 January 2026`.
+- Lines that only state a balance or a total are left out, and listed under
+  the preview.
+- If the file has a running balance, Argent compares the amounts with it and
+  says so under the preview. If the balance shows that the file writes money
+  out as a plus, the amounts are turned round.
 
 #### CSV mapping
 
@@ -608,10 +615,12 @@ For each available field, choose which column holds it:
 | *or* Debit + Credit | two columns; debits may be all positive or all negative |
 | Memo | your bank's reference/description |
 | Category | optional; matched by name against your tree |
+| Fee on top of the amount | charges the bank takes in addition to the amount. Argent chooses it only if the running balance shows that they are extra, and says so if it cannot tell |
+| Balance | the bank's running balance, only used to check the amounts |
 
-The mapping is guessed from the header row; check it against the
-preview. **"Has header row"** — if the first line is column names
-(`Date, Description, Amount`), make sure the header is excluded.
+**"The table starts with column names"** is ticked if the first line of the
+table names the columns (`Date, Description, Amount`) and is not a
+transaction.
 
 ### The Skip-duplicates guard
 
@@ -645,11 +654,18 @@ reconciliation (Section 8) is then mostly **Check All** + difference 0.00.
 
 ### South African bank CSV vocabulary
 
-CSV export headers from South African banks are idiosyncratic — dates in
-`DD/MM/YYYY`, amounts split into separate debit and credit columns,
-payee names buried in a "description" that also carries reference
-numbers. When mapping (Section "CSV mapping" above), these are the
-typical pairings:
+Every bank lays out its CSV file differently. These layouts have been tested,
+with samples made after published examples and not with a real statement:
+
+| Bank | Layouts read without any mapping | Based on |
+|---|---|---|
+| FNB | Transaction history, historical and interim downloads; the statement CSV whose lines start with a number (it dates transactions `25 Sep`, and Argent takes the year from the statement period) | published examples |
+| Absa | `Date, Description, Amount, Balance`; Business Integrator | published examples |
+| Standard Bank | The CSV whose lines start with `HIST`; the statement of account | published examples |
+| Nedbank | Four lines of account details, then date, description, amount and balance without column names | a description only; the date style was not stated |
+| Capitec, Discovery Bank | No example was found. Argent uses the column names and the running balance, so check the preview | nothing yet |
+
+For any other file, these are the typical pairings:
 
 | The bank's column header | Map it to Argent's | Notes |
 |---|---|---|
@@ -657,7 +673,7 @@ typical pairings:
 | `Description` / `Narrative` / `Details` | Payee (and/or Memo) | Descriptions often read `POS PURCHASE 06/11 PICK N PAY 4471`; the payee ends up with the full string — the preview shows exactly what you'll get |
 | `Amount` (one signed column) | Amount | Negative for debits in most exports — check one row in the preview |
 | `Debit` + `Credit` (two columns) | Debit / Credit | Map both; Argent combines them |
-| `Balance` | *(unmapped — Argent computes its own)* | |
+| `Balance` | Balance | Only used to check the amounts; Argent computes its own |
 
 Two habits that prevent 90% of import trouble:
 
@@ -668,8 +684,8 @@ Two habits that prevent 90% of import trouble:
    amount; if the preview shows it correctly, the mapping is almost
    certainly right.
 
-If the bank offers **QIF as well as CSV, prefer QIF** — it carries
-cleaner payee/category fields and no mapping step.
+If the bank offers **OFX or QIF as well as CSV, prefer OFX, then QIF**: there
+are no columns to map, and OFX dates cannot be misread.
 
 ---
 
