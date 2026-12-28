@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QTableWidget, QTableWidgetItem,
     QPushButton, QMessageBox, QHeaderView, QDialogButtonBox, QFormLayout,
@@ -60,17 +61,24 @@ class BillsWindow(QDialog):
         for i, b in enumerate(rows):
             acct = next((a["name"] for a in self.repo.accounts()
                          if a["id"] == b["account_id"]), "—")
-            vals = [b["due"], f"{b['days_away']}d", b["name"], b["payee"],
+            overdue = b["days_away"] < 0
+            wait = (f"{-b['days_away']}d overdue" if overdue
+                    else f"{b['days_away']}d")
+            vals = [b["due"], wait, b["name"], b["payee"],
                     acct, cents_to_str(b["amount_cents"])]
             for c, val in enumerate(vals):
                 item = QTableWidgetItem(val)
                 if c in (5,):
                     item.setTextAlignment(int(Qt.AlignRight | Qt.AlignVCenter))
+                if overdue and c in (0, 1):
+                    item.setForeground(QColor("firebrick"))
                 self.table.setItem(i, c, item)
+        n_overdue = sum(b["days_away"] < 0 for b in rows)
         total_out = sum(b["amount_cents"] for b in rows if b["amount_cents"] < 0)
         total_in = sum(b["amount_cents"] for b in rows if b["amount_cents"] > 0)
         self.summary.setText(
             f"Upcoming (45 days): {len(rows)} items   "
+            + (f"Overdue: {n_overdue}   " if n_overdue else "") +
             f"Bills: {cents_to_str(-total_out)}   "
             f"Deposits: {cents_to_str(total_in)}   "
             f"Net: {cents_to_str(total_in + total_out)}"
@@ -167,7 +175,7 @@ class BillsWindow(QDialog):
         self.reload()
 
     def skip_selected(self):
-        # skips the next occurrence only; the bill recurs next month
+        # skips the displayed occurrence only; the bill stays active
         sel = self._selected()
         if not sel:
             return

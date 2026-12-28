@@ -24,6 +24,14 @@ def monthly_payment(principal_cents: int, annual_rate: float,
     return int(round(p))
 
 
+def _rounding_dust(annual_rate: float, term_months: int) -> int:
+    """The most that rounding the monthly payment (by up to half a cent) can
+    leave unpaid at the end of the term, in cents."""
+    r = annual_rate / 12.0
+    growth = math.expm1(term_months * math.log1p(r)) / r if r > 0 else term_months
+    return math.ceil(growth / 2)
+
+
 def _add_months(d: date, n: int) -> date:
     y, m = d.year, d.month - 1 + n
     y += m // 12
@@ -45,8 +53,8 @@ class Loans:
         if not name.strip():
             raise ValueError("loan name required")
         check_cents(principal_cents, "principal", positive=True)
-        if annual_rate < 0:
-            raise ValueError("annual rate cannot be negative")
+        if not math.isfinite(annual_rate) or annual_rate < 0:
+            raise ValueError("annual rate must be zero or a positive number")
         if term_months <= 0:
             raise ValueError("term must be positive")
         check_iso_date(start_date, "loan start date")
@@ -106,6 +114,7 @@ class Loans:
             "SELECT COUNT(*) AS n FROM loan_payments WHERE loan_id = ?",
             (loan_id,),
         ).fetchone()["n"]
+        dust = _rounding_dust(loan["annual_rate"], loan["term_months"])
         rows = []
         number = made + 1
         while balance > 0:
@@ -113,10 +122,11 @@ class Loans:
             principal = min(pmt - interest, balance)
             if principal <= 0:  # rate too high for payment; guard against infinite loop
                 break
-            # integer rounding can leave a few cents of dust; fold it into the
-            # final payment when the residual is far below a normal principal
-            # installment, instead of producing a dust row
-            if 0 < balance - principal < principal:
+            # what rounding alone leaves over at the end of the term goes into
+            # the final payment instead of producing a dust row. Anything else
+            # is a real, smaller last payment and keeps its own row.
+            if (number >= loan["term_months"]
+                    and 0 < balance - principal <= min(dust, principal)):
                 principal = balance
             due = _add_months(start, made + len(rows))
             rows.append({
@@ -149,6 +159,8 @@ class Loans:
         check_iso_date(date_iso, "payment date")
         check_cents(amount_cents, "payment amount", positive=True)
         check_cents(extra_principal_cents, "extra principal")
+        if extra_principal_cents < 0:
+            raise ValueError("extra principal cannot be negative")
         balance = self.balance(loan_id)
         if balance <= 0:
             raise ValueError("loan already paid off")

@@ -77,6 +77,7 @@ class ImportDialog(QDialog):
         v.addWidget(self.preview)
 
         self.status_label = QLabel("")
+        self.status_label.setWordWrap(True)
         v.addWidget(self.status_label)
 
         buttons = QDialogButtonBox(
@@ -203,9 +204,21 @@ class ImportDialog(QDialog):
             self.preview.setItem(i, 1, QTableWidgetItem(r.get("payee", "")))
             self.preview.setItem(i, 2, QTableWidgetItem(f"{amt / 100:,.2f}"))
             self.preview.setItem(i, 3, QTableWidgetItem(r.get("memo", "")))
-            self.preview.setItem(i, 4, QTableWidgetItem(r.get("category", "")))
+            category = r.get("category", "")
+            if r.get("splits"):
+                category = "Split: " + ", ".join(
+                    l["category"] or "Uncategorized" for l in r["splits"])
+            elif r.get("transfer"):
+                category = f"[{r['transfer']}]"
+            self.preview.setItem(i, 4, QTableWidgetItem(category))
         self.preview.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.status_label.setText(f"{len(self._rows)} transactions ready to import")
+        status = f"{len(self._rows)} transactions ready to import"
+        accounts = sorted({r["account"] for r in self._rows if r.get("account")})
+        if len(accounts) > 1:
+            status += (f". The file covers {len(accounts)} accounts, and each "
+                       "transaction goes to the account of the same name: "
+                       + ", ".join(accounts))
+        self.status_label.setText(status)
 
     def do_import(self):
         account_id = self.account_combo.currentData()

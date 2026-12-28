@@ -3,7 +3,7 @@ price update (manual or CSV) and a price history chart per security."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QDate
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QComboBox, QPushButton,
     QTableWidget, QTableWidgetItem, QMessageBox, QHeaderView, QFileDialog,
@@ -12,12 +12,12 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCharts import QChart, QChartView, QLineSeries, QBarCategoryAxis, QValueAxis
 from PySide6.QtGui import QPainter, QColor
-from PySide6.QtWidgets import QFormLayout, QLineEdit
+from PySide6.QtWidgets import QDateEdit, QFormLayout, QLineEdit
 
 from ..core.investments import Investments
 from ..core.repository import Repository
-from ..core.importers import _money_to_cents, ImportError_ as ParseError
-from .register_model import cents_to_str
+from ..core.importers import _money_to_cents, _price_to_cents, ImportError_ as ParseError
+from .register_model import cents_to_str, price_to_str
 
 COLUMNS = ["Symbol", "Name", "Units", "Last Price", "Market Value",
            "Cost Basis", "Unrealized G/L", "Realized G/L", "Dividends"]
@@ -40,6 +40,10 @@ class TradeDialog(QDialog):
             self.symbol.addItem(f"{s['symbol']} — {s['name']}" if s["name"] else s["symbol"], s["id"])
         self.symbol_edit = QLineEdit()
         self.symbol_edit.setPlaceholderText("New symbol (optional)")
+        self.date = QDateEdit()
+        self.date.setDisplayFormat("yyyy-MM-dd")
+        self.date.setDate(QDate.currentDate())
+        self.date.setCalendarPopup(True)
         self.units = QLineEdit()
         self.units.setPlaceholderText("10" if kind != "dividend" else "")
         self.price = QLineEdit()
@@ -47,6 +51,7 @@ class TradeDialog(QDialog):
         self.fee = QLineEdit("0.00")
         self.amount = QLineEdit()
         self.amount.setPlaceholderText("Dividend amount")
+        form.addRow("Date:", self.date)
         form.addRow("Security:", self.symbol)
         form.addRow("or new symbol:", self.symbol_edit)
         if kind != "dividend":
@@ -62,6 +67,7 @@ class TradeDialog(QDialog):
 
     def values(self):
         return {
+            "date": self.date.date().toString("yyyy-MM-dd"),
             "security_id": self.symbol.currentData(),
             "new_symbol": self.symbol_edit.text().strip(),
             "units": self.units.text().strip(),
@@ -138,7 +144,7 @@ class PortfolioWindow(QDialog):
             price = h["last_price"]
             vals = [
                 h["symbol"], h["name"], units_str(h["units"]),
-                cents_to_str(price) if price is not None else "—",
+                price_to_str(price) if price is not None else "—",
                 cents_to_str(h["market_value"]) if h["market_value"] is not None else "—",
                 cents_to_str(h["cost"]) if h["cost"] else "",
                 cents_to_str(h["unrealized"]) if h["unrealized"] else "",
@@ -234,7 +240,7 @@ class PortfolioWindow(QDialog):
                         raise ValueError
                 else:
                     units = float(vals["units"])
-                    price = _money_to_cents(vals["price"])
+                    price = _price_to_cents(vals["price"])
                     fee = _money_to_cents(vals["fee"] or "0")
                     if units <= 0 or price <= 0:
                         raise ValueError
@@ -251,11 +257,11 @@ class PortfolioWindow(QDialog):
                 continue
             try:
                 if kind == "dividend":
-                    self.inv.dividend(account["id"], sec_id, _today(), amount)
+                    self.inv.dividend(account["id"], sec_id, vals["date"], amount)
                 elif kind == "buy":
-                    self.inv.buy(account["id"], sec_id, _today(), units, price, fee)
+                    self.inv.buy(account["id"], sec_id, vals["date"], units, price, fee)
                 else:
-                    self.inv.sell(account["id"], sec_id, _today(), units, price, fee)
+                    self.inv.sell(account["id"], sec_id, vals["date"], units, price, fee)
             except ValueError as e:
                 QMessageBox.warning(dlg, "Portfolio", str(e))
                 # only clean up a security THIS attempt created; a
@@ -265,7 +271,7 @@ class PortfolioWindow(QDialog):
                 continue
             # also record the traded price
             if kind != "dividend":
-                self.inv.record_price(sec_id, _today(), price)
+                self.inv.record_price(sec_id, vals["date"], price)
             self.reload()
             return
 
@@ -273,7 +279,8 @@ class PortfolioWindow(QDialog):
         mode, ok = QInputDialog.getItem(
             self, "Update Prices",
             "Update one price or import a prices CSV (symbol,date,price)?",
-            ["Single price…", "Import CSV…"],
+            ["Single price…", "Import CSV, dates day/month/year…",
+             "Import CSV, dates month/day/year (US)…"],
         )
         if not ok:
             return
@@ -288,12 +295,12 @@ class PortfolioWindow(QDialog):
             sec = next(s for s in self.inv.securities() if s["symbol"] == sym)
             price_txt, ok = QInputDialog.getText(
                 self, "Prices", f"Latest price for {sym}:", QLineEdit.Normal,
-                str((self.inv.latest_price(sec["id"]) or 0) / 100),
+                price_to_str(self.inv.latest_price(sec["id"]) or 0),
             )
             if not ok or not price_txt.strip():
                 return
             try:
-                price = _money_to_cents(price_txt)
+                price = _price_to_cents(price_txt)
             except ParseError:
                 QMessageBox.warning(self, "Prices", "Price must be a number.")
                 return
@@ -314,7 +321,8 @@ class PortfolioWindow(QDialog):
                 QMessageBox.warning(self, "Prices", f"Cannot read file: {e}")
                 return
             try:
-                result = self.inv.import_prices_csv(text)
+                result = self.inv.import_prices_csv(
+                    text, date_pref="mdy" if "(US)" in mode else "dmy")
             except ValueError as e:
                 QMessageBox.warning(self, "Prices", str(e))
                 return

@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QFileDialog,
 )
 
-from ..core.db import connect
+from ..core.db import backup_database, connect
 from ..core.repository import Repository
 from ..core.importers import _money_to_cents, ImportError_ as ParseError
 from .register_model import RegisterModel, cents_to_str
@@ -322,15 +322,35 @@ class MainWindow(QMainWindow):
         act_edit = menu.addAction("Edit Transaction…")
         chosen = menu.exec(self.table.viewport().mapToGlobal(pos))
         if chosen == act_delete:
-            if QMessageBox.question(
-                self, "Argent", "Delete this transaction?",
-                QMessageBox.Yes | QMessageBox.No,
-            ) == QMessageBox.Yes:
-                self.repo.delete_transaction(tx_id)
-                self._on_account_selected()
-                self._reload_accounts()
+            self._delete_transaction(tx_id)
         elif chosen == act_edit:
             self._edit_transaction(tx_id)
+
+    def _delete_transaction(self, tx_id: int):
+        question = "Delete this transaction?"
+        other = self.conn.execute(
+            """SELECT a.name FROM transactions t
+               JOIN accounts a ON a.id = t.transfer_account_id
+               WHERE t.id = ? AND t.transfer_pair_id IS NOT NULL""", (tx_id,)
+        ).fetchone()
+        if other:
+            question = (
+                f"This is one side of a transfer with {other['name']}. "
+                f"Delete this side only?\n\nThe other side stays in "
+                f"{other['name']} as an ordinary transaction and will count "
+                "as income or spending. Delete it there too if the transfer "
+                "never happened.")
+        if QMessageBox.question(
+            self, "Argent", question, QMessageBox.Yes | QMessageBox.No,
+        ) != QMessageBox.Yes:
+            return
+        try:
+            self.repo.delete_transaction(tx_id)
+        except ValueError as e:
+            QMessageBox.warning(self, "Argent", f"Cannot delete: {e}")
+            return
+        self._on_account_selected()
+        self._reload_accounts()
 
     def _edit_transaction(self, tx_id: int):
         """Edit a plain transaction (transfers and trades excluded)."""
@@ -352,11 +372,17 @@ class MainWindow(QMainWindow):
         payee_edit = QLineEdit(row["payee_text"])
         amount_edit = QLineEdit(f"{row['amount_cents'] / 100:.2f}")
         category_combo = QComboBox()
+        is_split = self.conn.execute(
+            "SELECT 1 FROM splits WHERE transaction_id = ?", (tx_id,)
+        ).fetchone() is not None
+        if is_split:
+            category_combo.addItem("Split (keep as it is)", "split")
         category_combo.addItem("Uncategorized", None)
         for cat in self.repo.categories():
             label = (cat["parent_name"] + " : " + cat["name"]) if cat["parent_name"] else cat["name"]
             category_combo.addItem(label, cat["id"])
-        idx = category_combo.findData(row["category_id"])
+        idx = category_combo.findData(
+            "split" if is_split else row["category_id"])
         category_combo.setCurrentIndex(max(idx, 0))
         memo_edit = QLineEdit(row["memo"] or "")
         form.addRow("Date:", date_edit)
@@ -374,14 +400,17 @@ class MainWindow(QMainWindow):
             except ParseError:
                 QMessageBox.warning(dlg, "Argent", "Amount must be a number.")
                 continue
+            category = category_combo.currentData()
+            keep_split = category == "split"
             try:
                 self.repo.update_transaction(
                     tx_id,
                     date_edit.date().toString("yyyy-MM-dd"),
                     payee_edit.text(),
                     cents,
-                    category_combo.currentData(),
+                    None if keep_split else category,
                     memo_edit.text(),
+                    replace_splits=is_split and not keep_split,
                 )
             except ValueError as e:
                 QMessageBox.warning(dlg, "Argent", str(e))
@@ -401,11 +430,8 @@ class MainWindow(QMainWindow):
         if not path.endswith(".money"):
             path += ".money"
         try:
-            dest = sqlite3.connect(path)
-            with dest:
-                self.conn.backup(dest)
-            dest.close()
-        except (sqlite3.Error, OSError) as e:
+            backup_database(self.conn, path)
+        except (sqlite3.Error, OSError, ValueError) as e:
             QMessageBox.warning(self, "Argent", f"Backup failed: {e}")
             return
         self.statusBar().showMessage(f"Backup saved: {path}", 10000)

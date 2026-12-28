@@ -5,6 +5,7 @@ Money is stored as integer cents in SQLite to avoid floating-point errors.
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from pathlib import Path
 
@@ -77,7 +78,7 @@ CREATE TABLE IF NOT EXISTS securities (
 CREATE TABLE IF NOT EXISTS prices (
     security_id INTEGER NOT NULL REFERENCES securities(id) ON DELETE CASCADE,
     date        TEXT NOT NULL,
-    price_cents INTEGER NOT NULL,
+    price_cents INTEGER NOT NULL,             -- may hold a fraction of a cent (REAL)
     PRIMARY KEY (security_id, date)
 );
 
@@ -147,6 +148,19 @@ DEFAULT_CATEGORIES = [
 ]
 
 
+# One row per categorised amount: a split transaction contributes its split
+# lines, any other transaction contributes itself. Category totals must read
+# from this, never from transactions.category_id alone.
+TX_LINES = """(
+    SELECT t.date, t.transfer_account_id, t.tx_kind, t.category_id, t.amount_cents
+    FROM transactions t
+    WHERE NOT EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id = t.id)
+    UNION ALL
+    SELECT t.date, t.transfer_account_id, t.tx_kind, s.category_id, s.amount_cents
+    FROM splits s JOIN transactions t ON s.transaction_id = t.id
+)"""
+
+
 def connect(db_path: str | Path) -> sqlite3.Connection:
     """Open (creating if needed) the Money file and ensure the schema exists."""
     conn = sqlite3.connect(str(db_path))
@@ -155,6 +169,20 @@ def connect(db_path: str | Path) -> sqlite3.Connection:
     _migrate(conn)
     _seed_categories(conn)
     return conn
+
+
+def backup_database(conn: sqlite3.Connection, path: str | Path) -> None:
+    """Snapshot the open database to another file (safe while in use)."""
+    source = conn.execute("PRAGMA database_list").fetchone()[2]
+    # SQLite would wait forever for its own lock if source and target were the
+    # same file. samefile also sees through symlinks and hard links.
+    if source and os.path.exists(path) and os.path.samefile(source, path):
+        raise ValueError("choose a different file: that is the file you have open")
+    dest = sqlite3.connect(str(path))
+    try:
+        conn.backup(dest)
+    finally:
+        dest.close()
 
 
 def _migrate(conn: sqlite3.Connection) -> None:
@@ -175,8 +203,25 @@ def _migrate(conn: sqlite3.Connection) -> None:
         "SELECT sql FROM sqlite_master WHERE type='table' AND name='accounts'"
     ).fetchone()
     if sql and "'investment'" not in (sql["sql"] or ""):
+        conn.commit()  # the foreign_keys pragma is ignored inside a transaction
         conn.execute("PRAGMA foreign_keys = OFF")
-        conn.executescript("""
+        try:
+            _rebuild_accounts(conn)
+        finally:
+            conn.execute("PRAGMA foreign_keys = ON")
+    else:
+        _recover_stranded_accounts(conn)
+    conn.commit()
+
+
+def _rebuild_accounts(conn: sqlite3.Connection) -> None:
+    """Rebuild accounts with the wider type CHECK, all or nothing: stopping
+    halfway must leave the original table in place."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        # left over from an attempt that stopped before the old table was dropped
+        conn.execute("DROP TABLE IF EXISTS accounts_new")
+        conn.execute("""
             CREATE TABLE accounts_new (
                 id          INTEGER PRIMARY KEY AUTOINCREMENT,
                 name        TEXT NOT NULL UNIQUE,
@@ -185,13 +230,28 @@ def _migrate(conn: sqlite3.Connection) -> None:
                 notes       TEXT DEFAULT '',
                 archived    INTEGER NOT NULL DEFAULT 0,
                 created_at  TEXT NOT NULL DEFAULT (datetime('now'))
-            );
-            INSERT INTO accounts_new SELECT * FROM accounts;
-            DROP TABLE accounts;
-            ALTER TABLE accounts_new RENAME TO accounts;
-        """)
-        conn.execute("PRAGMA foreign_keys = ON")
+            )""")
+        conn.execute("INSERT INTO accounts_new SELECT * FROM accounts")
+        conn.execute("DROP TABLE accounts")
+        conn.execute("ALTER TABLE accounts_new RENAME TO accounts")
+    except BaseException:
+        conn.rollback()
+        raise
     conn.commit()
+
+
+def _recover_stranded_accounts(conn: sqlite3.Connection) -> None:
+    """Versions before 0.17 could stop between dropping accounts and renaming
+    its replacement, leaving every account in accounts_new. Put them back,
+    unless accounts were created since (their ids could clash)."""
+    stranded = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='accounts_new'"
+    ).fetchone()
+    if not stranded or conn.execute("SELECT 1 FROM accounts LIMIT 1").fetchone():
+        return
+    with conn:
+        conn.execute("INSERT INTO accounts SELECT * FROM accounts_new")
+        conn.execute("DROP TABLE accounts_new")
 
 
 def _seed_categories(conn: sqlite3.Connection) -> None:

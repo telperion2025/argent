@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import datetime
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QDate
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QComboBox, QPushButton,
     QTableWidget, QTableWidgetItem, QMessageBox, QHeaderView,
-    QDialogButtonBox, QFormLayout, QLineEdit, QInputDialog, QAbstractItemView,
+    QDialogButtonBox, QFormLayout, QLineEdit, QDateEdit, QAbstractItemView,
 )
 
 from ..core.loans import Loans, monthly_payment
@@ -56,6 +56,34 @@ class NewLoanDialog(QDialog):
             "term": self.term.text().strip(),
             "start": self.start.text().strip(),
             "account_id": self.account.currentData(),
+        }
+
+
+class PaymentDialog(QDialog):
+    def __init__(self, loan_name: str, payment_cents: int, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(f"Record Payment: {loan_name}")
+        form = QFormLayout(self)
+        self.date = QDateEdit()
+        self.date.setDisplayFormat("yyyy-MM-dd")
+        self.date.setDate(QDate.currentDate())
+        self.date.setCalendarPopup(True)
+        self.amount = QLineEdit(f"{payment_cents / 100:.2f}")
+        self.extra = QLineEdit()
+        self.extra.setPlaceholderText("Blank for none")
+        form.addRow("Date:", self.date)
+        form.addRow("Payment amount:", self.amount)
+        form.addRow("Extra toward principal:", self.extra)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        form.addRow(buttons)
+
+    def values(self):
+        return {
+            "date": self.date.date().toString("yyyy-MM-dd"),
+            "amount": self.amount.text().strip(),
+            "extra": self.extra.text().strip(),
         }
 
 
@@ -152,12 +180,15 @@ class LoansWindow(QDialog):
                 term = int(v["term"])
                 if not v["name"] or principal <= 0 or term <= 0 or rate < 0:
                     raise ValueError
-                datetime.date.fromisoformat(v["start"])
             except (ValueError, ParseError):
                 QMessageBox.warning(dlg, "Loans", "Enter valid loan details.")
                 continue
-            self.loans.add_loan(v["name"], principal, rate, term, v["start"],
-                                v["account_id"])
+            try:
+                self.loans.add_loan(v["name"], principal, rate, term, v["start"],
+                                    v["account_id"])
+            except ValueError as e:
+                QMessageBox.warning(dlg, "Loans", str(e))
+                continue
             self.reload_loans()
             return
 
@@ -183,35 +214,19 @@ class LoansWindow(QDialog):
         loan = next(l for l in self.loans.loans() if l["id"] == loan_id)
         pmt = monthly_payment(loan["principal_cents"], loan["annual_rate"],
                               loan["term_months"])
-        today = datetime.date.today().isoformat()
-        amount_txt, ok = QInputDialog.getText(
-            self, "Record Payment",
-            f"Payment amount for {loan['name']}:", QLineEdit.Normal,
-            f"{pmt / 100:.2f}",
-        )
-        if not ok or not amount_txt.strip():
-            return
-        try:
-            amount = _money_to_cents(amount_txt)
-        except ParseError:
-            QMessageBox.warning(self, "Loans", "Amount must be a number.")
-            return
-        extra_txt, ok = QInputDialog.getText(
-            self, "Record Payment",
-            "Extra toward principal this month (blank for none):",
-        )
-        extra = 0
-        if not ok:
-            return  # cancelling the extra prompt aborts the whole payment
-        if extra_txt.strip():
+        dlg = PaymentDialog(loan["name"], pmt, self)
+        while dlg.exec():
+            v = dlg.values()
             try:
-                extra = _money_to_cents(extra_txt)
+                amount = _money_to_cents(v["amount"])
+                extra = _money_to_cents(v["extra"]) if v["extra"] else 0
             except ParseError:
-                QMessageBox.warning(self, "Loans", "Extra must be a number.")
-                return
-        try:
-            self.loans.record_payment(loan_id, today, amount, extra)
-        except ValueError as e:
-            QMessageBox.warning(self, "Loans", str(e))
+                QMessageBox.warning(dlg, "Loans", "Amounts must be numbers.")
+                continue
+            try:
+                self.loans.record_payment(loan_id, v["date"], amount, extra)
+            except ValueError as e:
+                QMessageBox.warning(dlg, "Loans", str(e))
+                continue
+            self.reload_loans()
             return
-        self.reload_loans()

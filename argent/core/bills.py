@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Optional
 
 from .validate import check_iso_date, check_cents
@@ -57,13 +57,30 @@ class Bills:
             due = date(y, m, day)
         return due
 
+    def oldest_unposted(self, bill: sqlite3.Row,
+                        today: Optional[date] = None) -> date:
+        """The occurrence to deal with next: the oldest one that was neither
+        posted nor skipped. Unlike next_due it can be in the past (overdue).
+        Months from before the bill was entered are never overdue."""
+        today = today or date.today()
+        last = bill["last_posted"] or ""
+        if last:
+            since = date.fromisoformat(last)
+        else:
+            # created_at is UTC; due dates are local calendar dates
+            created = datetime.fromisoformat(bill["created_at"]).replace(
+                tzinfo=timezone.utc).astimezone().date()
+            since = created
+        return self.next_due(bill, min(since, today))
+
     def upcoming(self, within_days: int = 31,
                  today: Optional[date] = None) -> list[dict]:
-        """Active bills due within N days, with their next due dates."""
+        """Active bills due within N days or overdue (negative days_away),
+        each at its oldest unposted occurrence."""
         today = today or date.today()
         out = []
         for b in self.bills():
-            due = self.next_due(b, today)
+            due = self.oldest_unposted(b, today)
             if (due - today).days <= within_days:
                 out.append({
                     "id": b["id"],
@@ -81,7 +98,7 @@ class Bills:
         return out
 
     def post(self, bill_id: int, when: Optional[date] = None) -> int:
-        """Post the bill's next occurrence. Returns tx id."""
+        """Post the bill's oldest unposted occurrence. Returns tx id."""
         when = when or date.today()
         if not isinstance(when, date):
             raise ValueError("when must be a date")
@@ -93,7 +110,7 @@ class Bills:
             raise ValueError("bill is inactive")
         if b["account_id"] is None:
             raise ValueError("bill has no account to post to")
-        due = self.next_due(b, today=when)
+        due = self.oldest_unposted(b, today=when)
         if when != due:
             raise ValueError(
                 f"bill is due {due.isoformat()}, not {when.isoformat()}")
@@ -118,7 +135,7 @@ class Bills:
         return cur.lastrowid
 
     def skip(self, bill_id: int, today: Optional[date] = None) -> str:
-        """Skip the next occurrence: pretend it was posted on its due date.
+        """Skip the oldest unposted occurrence: pretend it was posted on its due date.
         Returns the skipped date. The bill stays active and recurs next month."""
         today = today or date.today()
         b = self.conn.execute(
@@ -127,7 +144,7 @@ class Bills:
             raise ValueError("bill not found")
         if not b["active"]:
             raise ValueError("bill is inactive")
-        due = self.next_due(b, today)
+        due = self.oldest_unposted(b, today)
         self.conn.execute(
             "UPDATE bills SET last_posted = ? WHERE id = ?",
             (due.isoformat(), bill_id),

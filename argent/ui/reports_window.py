@@ -158,7 +158,9 @@ class ReportsWindow(QDialog):
         series.attachAxis(axis_x)
         axis_y = QValueAxis()
         vals = [v for d in data for v in (d["income"] / 100.0, d["expenses"] / 100.0)]
-        axis_y.setRange(0, max(vals) * 1.1 if max(vals) > 0 else 10)
+        # refunds can push a month's expenses below zero
+        axis_y.setRange(min(min(vals) * 1.1, 0),
+                        max(vals) * 1.1 if max(vals) > 0 else 10)
         chart.addAxis(axis_y, Qt.AlignLeft)
         series.attachAxis(axis_y)
         chart.setTitle("Income vs Expenses")

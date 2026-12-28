@@ -3,11 +3,15 @@
 Each parser returns a list of dicts:
     {"date": "YYYY-MM-DD", "payee": str, "amount_cents": int (signed),
      "memo": str, "category": str (QIF only, may be ""), "status": "n"|"c"}
+QIF rows may also carry "transfer" (target account name), "account" (the
+account the file says the row belongs to) and "splits" (a list of
+{"category", "memo", "amount_cents"} that adds up to amount_cents).
 """
 
 from __future__ import annotations
 
 import csv
+import html
 import io
 import re
 from datetime import date as _date
@@ -19,16 +23,18 @@ class ImportError_(Exception):
     pass
 
 
-def _money_to_cents(value: str) -> int:
-    """Parse a money string into cents. Handles 'R 25.00', '-1,234.56',
-    '-R 25.00', '(1,234.56)' and '1,234.56-' (negative styles), European
-    '34,50' (decimal comma) and mixed '1.234,56'."""
-    s = value.strip()
+def _money_to_decimal(value: str, price: bool = False) -> Decimal:
+    """Parse a money string. Handles 'R 25.00', '-1,234.56', '-R 25.00',
+    '(1,234.56)' and '1,234.56-' (negative styles), European '34,50' (decimal
+    comma) and mixed '1.234,56'. price=True also reads '1,2345' as a decimal:
+    unit prices can have more than two decimals, amounts cannot."""
+    # \s covers the non-breaking spaces some banks use as thousands separators
+    s = re.sub(r"\s", "", value).replace("\u2212", "-")  # typographic minus
     neg = (s.startswith("-") or s.startswith("(")
            or s.endswith("-") or s.endswith(")"))
-    v = s.lstrip("-(").rstrip("-)").strip()
+    v = s.lstrip("-(").rstrip("-)")
     v = v.replace("ZAR", "").replace("R", "")  # ZAR first: R alone eats the ZA
-    v = v.replace(" ", "").replace("$", "").lstrip("+")
+    v = v.replace("$", "").lstrip("+")
     if "," in v and "." in v:
         # both separators: the last one is the decimal point
         if v.rfind(",") > v.rfind("."):
@@ -37,8 +43,8 @@ def _money_to_cents(value: str) -> int:
             v = v.replace(",", "")
     elif "," in v:
         # comma only: decimal comma if one or two digits follow the last comma
-        tail = v.rsplit(",", 1)[1]
-        if len(tail) <= 2:
+        head, tail = v.rsplit(",", 1)
+        if len(tail) <= 2 or (price and (len(tail) != 3 or head == "0")):
             v = v.replace(",", ".")
         else:
             v = v.replace(",", "")
@@ -51,11 +57,27 @@ def _money_to_cents(value: str) -> int:
         raise ImportError_(f"Cannot parse amount: {value!r}")
     if not amount.is_finite():
         raise ImportError_(f"Cannot parse amount: {value!r}")
+    return -amount if neg else amount
+
+
+def _money_to_cents(value: str) -> int:
+    """Parse a money string into whole cents, rounding half away from zero."""
+    amount = _money_to_decimal(value)
     try:
-        cents = int((amount * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+        return int((amount * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
     except (InvalidOperation, OverflowError, ValueError):
         raise ImportError_(f"Cannot parse amount: {value!r}")
-    return -cents if neg else cents
+
+
+def _price_to_cents(value: str) -> int | float:
+    """Parse a price per unit into cents, keeping fractions of a cent (to six
+    decimals): R1.2345 is 123.45. Whole-cent prices stay integers."""
+    try:
+        cents = (_money_to_decimal(value, price=True) * 100).quantize(
+            Decimal("0.000001"), rounding=ROUND_HALF_UP)
+    except InvalidOperation:
+        raise ImportError_(f"Cannot parse amount: {value!r}")
+    return int(cents) if cents == cents.to_integral_value() else float(cents)
 
 
 def _parse_date(raw: str, prefer: Optional[str] = None) -> str:
@@ -74,7 +96,10 @@ def _parse_date(raw: str, prefer: Optional[str] = None) -> str:
         a, b, y = m.groups()
         y = int(y)
         if y < 100:
+            # two-digit years: this century unless that is over ten years off
             y += 2000
+            if y > _date.today().year + 10:
+                y -= 100
         if prefer == "dmy":
             d, mo = a, b
         else:
@@ -99,11 +124,54 @@ def _parse_date(raw: str, prefer: Optional[str] = None) -> str:
 
 # ---- QIF ------------------------------------------------------------------
 
+def _qif_category(value: str) -> dict:
+    """A QIF category is "Parent:Child", or "[Account]" for a transfer."""
+    if value.startswith("["):
+        return {"transfer": value.strip("[]")}
+    return {"category": re.sub(r"\s*:\s*", " : ", value)}
+
+
+def _expand_splits(row: dict) -> list[dict]:
+    """Turn a split record into rows that can be stored. Lines that transfer
+    money become transfers of their own; the others stay together as one
+    split transaction. The rows always add up to the record's total."""
+    lines = row.pop("splits", None)
+    if not lines:
+        return [row]
+    base = {k: v for k, v in row.items() if k not in ("category", "transfer")}
+    rest = row["amount_cents"] - sum(l["amount_cents"] for l in lines)
+    if rest:
+        lines.append({"category": "", "memo": "", "amount_cents": rest})
+    out = []
+    plain = [l for l in lines if not l.get("transfer")]
+    if len(plain) == 1:
+        out.append({**base, "category": plain[0]["category"],
+                    "memo": plain[0]["memo"] or base.get("memo", ""),
+                    "amount_cents": plain[0]["amount_cents"]})
+    elif plain:
+        out.append({**base, "splits": plain,
+                    "amount_cents": sum(l["amount_cents"] for l in plain)})
+    for l in lines:
+        if l.get("transfer"):
+            out.append({**base, "transfer": l["transfer"],
+                        "memo": l["memo"] or base.get("memo", ""),
+                        "amount_cents": l["amount_cents"]})
+    return out
+
+
 def parse_qif(text: str, date_pref: Optional[str] = None) -> list[dict]:
     """Parse a QIF file body (bank transactions). Only !Type:Bank lines supported."""
     rows = []
     current: dict = {}
     in_account_section = False
+    account = ""  # named by the latest !Account section
+
+    def finish():
+        if current.get("amount_cents") is not None and current.get("date"):
+            if account:
+                current["account"] = account
+            rows.extend(_expand_splits(current))
+
     for line in text.splitlines():
         line = line.rstrip("\n")
         if not line.strip():
@@ -111,8 +179,7 @@ def parse_qif(text: str, date_pref: Optional[str] = None) -> list[dict]:
         if line.startswith("^"):
             if in_account_section:
                 continue
-            if current.get("amount_cents") is not None and current.get("date"):
-                rows.append(current)
+            finish()
             current = {}
             continue
         if line.startswith("!"):
@@ -128,7 +195,11 @@ def parse_qif(text: str, date_pref: Optional[str] = None) -> list[dict]:
             continue
         if in_account_section:
             # lines inside an !Account section (N name, T type, D description,
-            # L description, / balances, $ balance) are account metadata
+            # L description, / balances, $ balance) are account metadata.
+            # After a list of accounts, the last one named is the one whose
+            # transactions follow.
+            if line[0] == "N":
+                account = line[1:].strip()
             continue
         code, value = line[0], line[1:].strip()
         if code == "D":
@@ -140,19 +211,21 @@ def parse_qif(text: str, date_pref: Optional[str] = None) -> list[dict]:
         elif code == "M":
             current["memo"] = value
         elif code == "L":
-            # QIF category may be "Parent:Child" or "[Account]" for transfers
-            if value.startswith("["):
-                current["transfer"] = value.strip("[]")
-            else:
-                current["category"] = re.sub(r"\s*:\s*", " : ", value)
+            current.update(_qif_category(value))
+        elif code == "S":
+            current.setdefault("splits", []).append(
+                {"memo": "", "amount_cents": 0, **_qif_category(value)})
+        elif code == "E" and current.get("splits"):
+            current["splits"][-1]["memo"] = value
+        elif code == "$" and current.get("splits"):
+            current["splits"][-1]["amount_cents"] = _money_to_cents(value)
         elif code == "C":
             v = value.upper()
             if v.startswith(("X", "*", "C")):
                 current["status"] = "c"
             elif v.startswith("R"):
                 current["status"] = "r"
-    if current.get("amount_cents") is not None and current.get("date"):
-        rows.append(current)
+    finish()
     for r in rows:
         r.setdefault("payee", "")
         r.setdefault("memo", "")
@@ -179,7 +252,8 @@ def parse_ofx(text: str) -> list[dict]:
     for block in _TRN_RE.findall(text):
         def grab(key):
             m = _TAG_RE[key].search(block)
-            return m.group(1).strip() if m else ""
+            # OFX escapes &, < and > even in its SGML form
+            return html.unescape(m.group(1)).strip() if m else ""
         raw_date = grab("date")
         # DTPOSTED is like 20261105120000 or 20261105
         raw_date = raw_date.split("[")[0].strip()
@@ -217,6 +291,13 @@ def sniff_dialect(sample: str) -> str:
     return max(counts, key=counts.get) or ","
 
 
+def _is_positive(amount: str) -> bool:
+    try:
+        return _money_to_cents(amount) > 0
+    except ImportError_:
+        return False
+
+
 def parse_csv(
     text: str,
     mapping: dict,
@@ -234,13 +315,22 @@ def parse_csv(
     if has_header:
         rows_raw = rows_raw[1:]
     out = []
+
+    def cell(row, key):
+        idx = mapping.get(key)
+        if idx is None or idx < 0 or idx >= len(row):
+            return ""
+        return row[idx].strip()
+
+    # Some banks write debits as negative numbers. If none is positive, that
+    # is the file's convention; a negative among positives is a reversal.
+    debit_sign = 1
+    if not any(_is_positive(cell(r, "debit")) for r in rows_raw):
+        debit_sign = -1
     for i, row in enumerate(rows_raw):
         try:
             def col(key):
-                idx = mapping.get(key)
-                if idx is None or idx < 0 or idx >= len(row):
-                    return ""
-                return row[idx].strip()
+                return cell(row, key)
             date_iso = _parse_date(col("date"), date_pref)
             amount_txt = col("amount")
             if amount_txt:
@@ -248,7 +338,7 @@ def parse_csv(
             else:
                 debit = _money_to_cents(col("debit") or "0")
                 credit = _money_to_cents(col("credit") or "0")
-                cents = credit - debit
+                cents = credit - debit_sign * debit
             out.append({
                 "date": date_iso,
                 "payee": col("payee"),

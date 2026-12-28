@@ -7,7 +7,7 @@ import sqlite3
 import tempfile
 import unittest
 
-from moneyclone.core.db import connect
+from argent.core.db import connect
 
 
 class ArgentTestCase(unittest.TestCase):

@@ -1,4 +1,4 @@
-# Argent — V0.16.0
+# Argent — V0.17.0
 
 Argent — a personal finance manager for macOS, modelled on Microsoft Money Plus Sunset.
 
@@ -22,7 +22,9 @@ Argent — a personal finance manager for macOS, modelled on Microsoft Money Plu
   - live preview of parsed transactions before import
   - CSV column-mapping with header-based guessing, header on/off, debit/credit columns
   - QIF categories matched to your category tree; OFX DEBIT amounts normalised
-  - duplicate detection (same date/payee/amount skipped on re-import)
+  - duplicate detection (same date/payee/amount, or same transfer, skipped on
+    re-import; identical rows within one file are kept)
+  - QIF split transactions, and QIF files that cover several accounts
   - tolerant money parsing: `-1,234.56`, `34,50`, `R 1 500,25`, `+12.5`
   - cleared status on imported transactions
 - Investing (Investing → Portfolio…):
@@ -39,7 +41,7 @@ Argent — a personal finance manager for macOS, modelled on Microsoft Money Plu
 - Transfers: pick "Transfer to <account>" in the entry form and Add creates
   linked transactions in both accounts (excluded from spending/cash flow)
 - Bills & Deposits (Bills → Bills & Deposits…): recurring monthly items with
-  due dates, a 45-day upcoming view, Pay Now (posts to the account with the
+  due dates, a 45-day upcoming view that keeps missed items as overdue, Pay Now (posts to the account with the
   bill's category), skip or delete; day-of-month clamped for short months
 - Loans (Loans → Loans…):
   - loan creation: principal, annual rate, term, first payment date
@@ -116,6 +118,22 @@ Run the full harness (core unit tests + compile check of every source file):
 
 - `--core` runs only the stdlib unit tests under `tests/` (no Qt needed).
 - `--ui` byte-compiles all sources, catching syntax errors even without PySide6 installed.
+- V0.17.0 codebase-review fixes. The test harness imports the renamed package
+  again (the whole suite failed to load since V0.16.0). Data loss: copying an
+  empty month no longer wipes the current budget; re-imported QIF transfers
+  are recognised; a backup onto the open file is refused (it used to hang);
+  the pre-V0.5 migration is atomic, and files it left without accounts are
+  repaired on open. Imports: negative debit columns, multi-account QIF files,
+  QIF splits, identical rows in one file, non-breaking spaces, two-digit years
+  before 2000, OFX entities; price CSVs read dates as day/month by default
+  and reject ambiguous decimal commas. Figures: refunds reduce spending and
+  cash flow; the category manager shows all levels; parent-category budgets
+  stay visible; the loan schedule no longer doubles the last payment; missed
+  bills stay listed as overdue; unit prices keep fractions of a cent; trades
+  and loan payments have a date. Checks: duplicate top-level categories,
+  blank or unreadable statement balances, negative extra principal and
+  deleting a buy whose units were sold are refused; deleting one side of a
+  transfer explains the consequence. Regression tests in tests/test_v17.py.
 - V0.16.0: the app is Argent everywhere, including on disk. The Python package
   is renamed `moneyclone` → `argent` (imports, entry point, tests); launch with
   `python3 -m argent`. Documentation refers to the app as Argent throughout.

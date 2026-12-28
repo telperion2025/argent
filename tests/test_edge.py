@@ -46,7 +46,7 @@ class TestEdgeDates(ArgentTestCase):
     def test_two_digit_century(self):
         from argent.core.importers import _parse_date
         self.assertEqual(_parse_date("1/1/26", "dmy"), "2026-01-01")
-        self.assertEqual(_parse_date("31/12/99", "dmy"), "2099-12-31")
+        self.assertEqual(_parse_date("31/12/99", "dmy"), "1999-12-31")
 
     def test_date_rollover_formats(self):
         from argent.core.importers import _parse_date
@@ -151,15 +151,15 @@ class TestEdgeRepository(ArgentTestCase):
         self.repo.add_transaction(self.acct, "2026-01-01", "X", 0, None)
         self.assertEqual(self.repo.account_balance(self.acct), 0)
 
-    def test_known_limitation_import_dedup_identical_rows(self):
-        # KNOWN DEFECT (by design for now): two legitimately identical
-        # same-day transactions (two identical coffees) — the second is
-        # skipped by the import dedup. If this is ever fixed, delete this
-        # test and assert both rows import.
+    def test_import_keeps_identical_rows_of_one_file(self):
+        # two identical same-day coffees are two transactions; importing the
+        # file again must still add nothing
         row = {"date": "2026-01-05", "payee": "Coffee", "amount_cents": -2800,
                "memo": "", "category": "", "status": "c"}
         r = self.repo.import_transactions(self.acct, [row, dict(row)])
-        self.assertEqual(r, {"imported": 1, "skipped": 1})
+        self.assertEqual(r, {"imported": 2, "skipped": 0})
+        r = self.repo.import_transactions(self.acct, [row, dict(row)])
+        self.assertEqual(r, {"imported": 0, "skipped": 2})
 
 
 class TestEdgeBudgets(ArgentTestCase):
@@ -184,12 +184,14 @@ class TestEdgeBudgets(ArgentTestCase):
         ).fetchone()
         self.assertEqual(row["amount_cents"], 5000)
 
-    def test_budget_on_parent_category_hidden(self):
-        # budgets set on a parent are stored but never shown (leaf-only view)
+    def test_budget_on_parent_category_shown_only_when_used(self):
+        # a parent has no row of its own unless money is recorded on it
+        names = [r["name"] for r in self.b.budget_rows("2026-01")]
+        self.assertNotIn("Food", names)
         food = self.cat_id("Food")
         self.b.set_budget(food, "2026-01", 5000)
         names = [r["name"] for r in self.b.budget_rows("2026-01")]
-        self.assertNotIn("Food", names)
+        self.assertIn("Food", names)
 
 
 class TestEdgeLoans(ArgentTestCase):
@@ -626,7 +628,6 @@ class TestV15Fixes(ArgentTestCase):
             lambda: Loans(self.conn).add_loan(
                 "Bad", 100.5, 0.10, 12, "2026-01-01", self.acct),
             lambda: inv.buy(self.acct, sec, "2026-01-01", 1, 1000, 0.5),
-            lambda: inv.record_price(sec, "2026-01-01", 1.5),
             lambda: Loans(self.conn).record_payment(
                 loan, "2026-01-01", 10000, 0.5),
         ]
@@ -641,7 +642,6 @@ class TestV15Fixes(ArgentTestCase):
             ("loans", "principal_cents"),
             ("loan_payments", "principal_cents"),
             ("transactions", "amount_cents"),
-            ("prices", "price_cents"),
         ):
             types = [r["t"] for r in self.conn.execute(
                 f"SELECT typeof({column}) AS t FROM {table} "
