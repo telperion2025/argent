@@ -318,12 +318,12 @@ class MainWindow(QMainWindow):
     def _reload_accounts(self):
         self.account_tree.clear()
         self._acct_items = {}
-        group = QTreeWidgetItem(self.account_tree, ["Open"])
+        group = QTreeWidgetItem(self.account_tree, ["Open accounts"])
         group.setFirstColumnSpanned(True)
         groups = {0: group}
         for acct in self.repo.accounts(self.act_show_closed.isChecked()):
             if acct["archived"] and 1 not in groups:
-                groups[1] = QTreeWidgetItem(self.account_tree, ["Closed"])
+                groups[1] = QTreeWidgetItem(self.account_tree, ["Closed accounts"])
                 groups[1].setFirstColumnSpanned(True)
             bal = self.repo.account_balance(acct["id"])
             item = QTreeWidgetItem(groups[acct["archived"]], [
