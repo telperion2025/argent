@@ -28,7 +28,9 @@ screencapture -x "$out/main-window.png" || echo "no screenshot"
 backups=("$folder/Argent Backups/Demo 20"*.money)
 test -f "${backups[0]}"          # the automatic backup: the file was opened
 
-osascript -e 'tell application "Argent" to quit'
+# Qt answers the quit request with "cancelled" and then leaves by itself, so
+# osascript reports an error even on success. What counts is that it exits.
+osascript -e 'tell application "Argent" to quit' || true
 for _ in $(seq 20); do pgrep -x Argent >/dev/null || break; sleep 1; done
 if pgrep -x Argent; then echo "Argent did not quit"; exit 1; fi
 test -f "$folder/Argent Backups/Demo last closed.money"
