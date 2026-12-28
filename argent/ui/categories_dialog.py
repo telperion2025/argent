@@ -146,11 +146,15 @@ class CategoriesDialog(QDialog):
         split_refs = self.repo.conn.execute(
             "SELECT COUNT(*) AS n FROM splits WHERE category_id = ?", (cat_id,)
         ).fetchone()["n"]
-        if in_use or children or payee_refs or bill_refs or budget_refs or split_refs:
+        loan_refs = self.repo.conn.execute(
+            "SELECT COUNT(*) AS n FROM loans WHERE interest_category_id = ?", (cat_id,)
+        ).fetchone()["n"]
+        if (in_use or children or payee_refs or bill_refs or budget_refs
+                or split_refs or loan_refs):
             QMessageBox.warning(
                 self, "Categories",
                 "This category is in use (transactions, splits, budgets, "
-                "payees, bills or subcategories) and cannot be deleted."
+                "payees, bills, loans or subcategories) and cannot be deleted."
             )
             return
         if QMessageBox.question(

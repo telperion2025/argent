@@ -16,7 +16,8 @@ PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS accounts (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     name        TEXT NOT NULL UNIQUE,
-    type        TEXT NOT NULL CHECK (type IN ('checking', 'savings', 'credit', 'investment')),
+    type        TEXT NOT NULL CHECK (type IN ('checking', 'savings', 'credit', 'investment',
+                                                'cash', 'asset', 'liability')),
     start_balance_cents INTEGER NOT NULL DEFAULT 0,  -- opening balance
     notes       TEXT DEFAULT '',
     archived    INTEGER NOT NULL DEFAULT 0,
@@ -52,6 +53,8 @@ CREATE TABLE IF NOT EXISTS transactions (
     security_id   INTEGER,                                 -- set for investment transactions
     units         REAL,                                    -- units bought (positive) / sold (negative)
     tx_kind       TEXT CHECK (tx_kind IN ('buy', 'sell', 'dividend') OR tx_kind IS NULL),
+    basis_cents   INTEGER,                                 -- shares that moved without cash: their cost
+    bill_id       INTEGER REFERENCES bills(id) ON DELETE SET NULL, -- the bill it was posted from
     created_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -91,7 +94,9 @@ CREATE TABLE IF NOT EXISTS loans (
     term_months     INTEGER NOT NULL,
     start_date      TEXT NOT NULL,               -- first payment month ('YYYY-MM-DD')
     account_id      INTEGER REFERENCES accounts(id),  -- account payments post to
-    created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+    debt_account_id INTEGER REFERENCES accounts(id),  -- account that holds the balance owed, if any
+    interest_category_id INTEGER REFERENCES categories(id)  -- used with debt_account_id
 );
 
 CREATE TABLE IF NOT EXISTS loan_payments (
@@ -115,8 +120,26 @@ CREATE TABLE IF NOT EXISTS bills (
     account_id      INTEGER REFERENCES accounts(id),  -- account it posts to
     category_id     INTEGER REFERENCES categories(id),
     active          INTEGER NOT NULL DEFAULT 1,
-    last_posted     TEXT DEFAULT '',                 -- 'YYYY-MM-DD'
-    created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+    last_posted     TEXT DEFAULT '',                 -- last occurrence paid or skipped
+    created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+    frequency       TEXT NOT NULL DEFAULT 'monthly',  -- see bills.FREQUENCIES
+    start_date      TEXT,                            -- first due date; NULL = monthly from created_at
+    end_date        TEXT,                            -- no occurrence after this date
+    auto_days       INTEGER,                         -- enter by itself N days before; NULL = never
+    varies          INTEGER NOT NULL DEFAULT 0,      -- 1 = the amount is an estimate
+    estimate_from   INTEGER,                         -- average of the last N payments; NULL = fixed
+    transfer_account_id INTEGER REFERENCES accounts(id)  -- the other account, for a transfer
+);
+
+CREATE TABLE IF NOT EXISTS settings (
+    key         TEXT PRIMARY KEY,
+    value       TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS saved_reports (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL UNIQUE,
+    options     TEXT NOT NULL                        -- JSON, see reports.ReportOptions
 );
 
 CREATE INDEX IF NOT EXISTS idx_tx_account_date ON transactions(account_id, date, id);
@@ -153,17 +176,19 @@ DEFAULT_CATEGORIES = [
 # lines, any other transaction contributes itself. Category totals must read
 # from this, never from transactions.category_id alone.
 TX_LINES = """(
-    SELECT t.date, t.transfer_account_id, t.tx_kind, t.category_id, t.amount_cents
+    SELECT t.date, t.account_id, t.payee_text, t.transfer_account_id, t.tx_kind,
+           t.category_id, t.amount_cents
     FROM transactions t
     WHERE NOT EXISTS (SELECT 1 FROM splits s WHERE s.transaction_id = t.id)
     UNION ALL
-    SELECT t.date, t.transfer_account_id, t.tx_kind, s.category_id, s.amount_cents
+    SELECT t.date, t.account_id, t.payee_text, t.transfer_account_id, t.tx_kind,
+           s.category_id, s.amount_cents
     FROM splits s JOIN transactions t ON s.transaction_id = t.id
 )"""
 
 
 # Raise this when a change makes files unreadable for earlier versions.
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def connect(db_path: str | Path) -> sqlite3.Connection:
@@ -205,22 +230,26 @@ def backup_database(conn: sqlite3.Connection, path: str | Path,
 
 def _migrate(conn: sqlite3.Connection) -> None:
     """Upgrade databases created by earlier versions of the app."""
-    # transactions: investment columns (V0.5)
-    tx_cols = {r["name"] for r in conn.execute("PRAGMA table_info(transactions)")}
-    for col_sql in (
-        "security_id INTEGER",
-        "units REAL",
-        "tx_kind TEXT",
-    ):
-        col = col_sql.split()[0]
-        if col not in tx_cols:
-            conn.execute(f"ALTER TABLE transactions ADD COLUMN {col_sql}")
-    # accounts: allow 'investment' type (V0.5). The CHECK lives in the table
-    # definition, so the table must be rebuilt to widen it.
+    # investment columns (V0.5); shares moved without cash, bills of any
+    # frequency and loans with an account of their own (V0.19)
+    _add_columns(conn, "transactions", (
+        "security_id INTEGER", "units REAL", "tx_kind TEXT", "basis_cents INTEGER",
+        "bill_id INTEGER REFERENCES bills(id) ON DELETE SET NULL"))
+    _add_columns(conn, "loans", (
+        "debt_account_id INTEGER REFERENCES accounts(id)",
+        "interest_category_id INTEGER REFERENCES categories(id)"))
+    _add_columns(conn, "bills", (
+        "frequency TEXT NOT NULL DEFAULT 'monthly'", "start_date TEXT",
+        "end_date TEXT", "auto_days INTEGER", "varies INTEGER NOT NULL DEFAULT 0",
+        "estimate_from INTEGER",
+        "transfer_account_id INTEGER REFERENCES accounts(id)"))
+    # accounts: allow 'investment' (V0.5), then cash, asset and liability
+    # (V0.19). The CHECK lives in the table definition, so the table must be
+    # rebuilt to widen it.
     sql = conn.execute(
         "SELECT sql FROM sqlite_master WHERE type='table' AND name='accounts'"
     ).fetchone()
-    if sql and "'investment'" not in (sql["sql"] or ""):
+    if sql and not all(f"'{t}'" in sql["sql"] for t in ("investment", "liability")):
         conn.commit()  # the foreign_keys pragma is ignored inside a transaction
         conn.execute("PRAGMA foreign_keys = OFF")
         try:
@@ -230,6 +259,13 @@ def _migrate(conn: sqlite3.Connection) -> None:
     else:
         _recover_stranded_accounts(conn)
     conn.commit()
+
+
+def _add_columns(conn: sqlite3.Connection, table: str, columns: tuple) -> None:
+    have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+    for column in columns if have else ():
+        if column.split()[0] not in have:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
 
 
 def _rebuild_accounts(conn: sqlite3.Connection) -> None:
@@ -243,7 +279,8 @@ def _rebuild_accounts(conn: sqlite3.Connection) -> None:
             CREATE TABLE accounts_new (
                 id          INTEGER PRIMARY KEY AUTOINCREMENT,
                 name        TEXT NOT NULL UNIQUE,
-                type        TEXT NOT NULL CHECK (type IN ('checking', 'savings', 'credit', 'investment')),
+                type        TEXT NOT NULL CHECK (type IN ('checking', 'savings', 'credit', 'investment',
+                                                'cash', 'asset', 'liability')),
                 start_balance_cents INTEGER NOT NULL DEFAULT 0,
                 notes       TEXT DEFAULT '',
                 archived    INTEGER NOT NULL DEFAULT 0,
@@ -290,4 +327,17 @@ def _seed_categories(conn: sqlite3.Connection) -> None:
                 (name, ids[parent], income),
             )
             ids[name] = cur.lastrowid
+    conn.commit()
+
+
+# ---- Settings kept in the file ---------------------------------------------
+
+def get_setting(conn: sqlite3.Connection, key: str, default: str) -> str:
+    row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+    return row["value"] if row else default
+
+
+def set_setting(conn: sqlite3.Connection, key: str, value: str) -> None:
+    conn.execute("INSERT INTO settings (key, value) VALUES (?, ?) "
+                 "ON CONFLICT (key) DO UPDATE SET value = excluded.value", (key, value))
     conn.commit()

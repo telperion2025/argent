@@ -1,4 +1,4 @@
-"""Investment operations: securities, prices, holdings with average cost basis,
+"""Investment operations: securities, prices, holdings with cost basis,
 portfolio valuation and price history."""
 
 from __future__ import annotations
@@ -7,9 +7,17 @@ import math
 import sqlite3
 from typing import Optional
 
+from .db import get_setting, set_setting
 from .validate import check_iso_date, check_cents, check_price
 
 _EPS = 1e-9  # units are floats
+
+# How the cost of sold units is worked out. Microsoft Money used first in,
+# first out for shares and average cost for mutual funds.
+GAIN_METHODS = {
+    "average": "Weighted average cost",
+    "fifo": "First in, first out",
+}
 
 
 def lowest_units(conn: sqlite3.Connection, account_id: int, security_id: int,
@@ -31,6 +39,23 @@ def lowest_units(conn: sqlite3.Connection, account_id: int, security_id: int,
         else:
             after.append(running)
     return min([before, *after])
+
+
+def _take_oldest(lots: list[list[float]], units: float) -> float:
+    """Remove units from the oldest lots and return what they cost."""
+    cost = 0.0
+    while units > _EPS and lots:
+        held, paid = lots[0]
+        if held <= units + _EPS:
+            cost += paid
+            units -= held
+            lots.pop(0)
+        else:
+            part = paid * units / held
+            cost += part
+            lots[0] = [held - units, paid - part]
+            units = 0
+    return cost
 
 
 class Investments:
@@ -233,10 +258,21 @@ class Investments:
 
     # ---- Holdings -------------------------------------------------------------
 
+    def gain_method(self) -> str:
+        """The file's choice from GAIN_METHODS."""
+        return get_setting(self.conn, "gain_method", "average")
+
+    def set_gain_method(self, method: str) -> None:
+        if method not in GAIN_METHODS:
+            raise ValueError(f"unknown gain method: {method!r}")
+        set_setting(self.conn, "gain_method", method)
+
     def holdings(self, account_id: Optional[int] = None) -> list[dict]:
-        """Open positions with average cost basis, market value and gain/loss."""
-        sql = """SELECT t.security_id, s.symbol, s.name, t.date, t.units,
-                        t.tx_kind, t.amount_cents
+        """Open positions with cost basis, market value and gain/loss, by the
+        file's gain method."""
+        fifo = self.gain_method() == "fifo"
+        sql = """SELECT t.account_id, t.security_id, s.symbol, s.name, t.date,
+                        t.units, t.tx_kind, t.amount_cents, t.basis_cents
                  FROM transactions t
                  JOIN securities s ON t.security_id = s.id
                  WHERE t.security_id IS NOT NULL"""
@@ -246,6 +282,9 @@ class Investments:
             params = (account_id,)
         sql += " ORDER BY t.date, t.id"
         positions: dict[int, dict] = {}
+        # first in, first out: [units, cost] of each buy not sold yet, oldest
+        # first. A sale can only use units of its own account.
+        lots: dict[tuple[int, int], list[list[float]]] = {}
         for row in self.conn.execute(sql, params):
             p = positions.setdefault(row["security_id"], {
                 "security_id": row["security_id"],
@@ -257,16 +296,24 @@ class Investments:
                 "income": 0,        # dividends in cents
             })
             kind, units, amount = row["tx_kind"], row["units"] or 0.0, row["amount_cents"]
+            basis = row["basis_cents"]
+            queue = lots.setdefault((row["account_id"], row["security_id"]), [])
             if kind == "buy":
+                cost = -amount if basis is None else basis
                 p["units"] += units
-                p["cost"] += -amount
+                p["cost"] += cost
+                queue.append([units, cost])
             elif kind == "sell":
                 units_sold = abs(units)
                 if p["units"] > 0:
-                    avg = p["cost"] / p["units"]
-                    sold_cost = avg * units_sold
+                    if fifo:
+                        sold_cost = _take_oldest(queue, units_sold)
+                    else:
+                        sold_cost = p["cost"] / p["units"] * units_sold
                     p["cost"] -= sold_cost
-                    p["realized"] += amount - sold_cost  # proceeds minus allocated cost
+                    # units moved out without cash are not a sale
+                    if basis is None:
+                        p["realized"] += amount - sold_cost
                 p["units"] -= units_sold
             elif kind == "dividend":
                 p["income"] += amount
