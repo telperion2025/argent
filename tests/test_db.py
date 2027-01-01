@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Database schema, seeding and migration tests."""
 
 import sqlite3

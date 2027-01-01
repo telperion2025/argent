@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Qt table model for the transaction register."""
 
 from __future__ import annotations

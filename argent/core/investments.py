@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Investment operations: securities, prices, holdings with average cost basis,
 portfolio valuation and price history."""
 

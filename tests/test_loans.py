@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Loan tests: payment formula, amortization, extra principal, payoff."""
 
 import datetime

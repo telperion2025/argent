@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Statement importers: QIF, OFX and CSV.
 
 Each parser returns a list of dicts:

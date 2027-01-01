@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Shared fixtures: an in-memory-style temp .money database per test."""
 
 from __future__ import annotations

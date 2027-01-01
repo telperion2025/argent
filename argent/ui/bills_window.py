@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Bills & Deposits window: upcoming recurring items with Pay Now."""
 
 from __future__ import annotations

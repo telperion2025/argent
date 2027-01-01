@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Loans window: loan list, amortization schedule, payment recording."""
 
 from __future__ import annotations

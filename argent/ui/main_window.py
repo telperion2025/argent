@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Main window: Money-style layout with account list on the left and the
 checkbook register on the right, plus a new-transaction form and dialogs.
 """

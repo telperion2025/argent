@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Argent — a personal finance manager modelled on Microsoft Money Plus Sunset.
 
 Usage:

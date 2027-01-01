@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Reports window: Money-style report picker with chart + table views.
 
 Reports:

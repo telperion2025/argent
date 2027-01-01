@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Edge-case tests: adversarial and boundary inputs across all modules."""
 
 import datetime

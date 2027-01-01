@@ -194,3 +194,7 @@ Run the full harness (core unit tests + compile check of every source file):
   `!Account`/cleared marks) plus the new fixes (reconcile-from-last-statement
   balance, transfer-pair cleanup on account delete, bill skip, ZAR parsing,
   amortization dust).
+
+## Licence
+
+Copyright (c) 2026 Andrew Christison, under the MIT licence: see [LICENSE](LICENSE).

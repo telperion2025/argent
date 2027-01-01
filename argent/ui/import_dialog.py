@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Import dialog: choose account + file, preview, CSV column mapping, import."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Input validation shared by the persistence layer.
 
 Every date stored in the database is an ISO 'YYYY-MM-DD' string and every
