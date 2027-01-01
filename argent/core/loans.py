@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Loan operations: amortization schedules, payment recording and posting."""
 
 from __future__ import annotations

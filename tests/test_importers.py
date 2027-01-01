@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Importer tests: money parsing, dates, QIF, OFX, CSV."""
 
 from argent.core.importers import (

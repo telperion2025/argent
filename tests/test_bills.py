@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Bills tests: due-date math, clamping, posting, skipping."""
 
 import datetime

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Investment tests: cost basis, realized/unrealized gains, prices CSV."""
 
 from argent.core.investments import Investments

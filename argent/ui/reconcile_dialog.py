@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Reconcile dialog: check off transactions that appear on the bank statement;
 when the difference reaches zero, finish to mark them reconciled."""
 

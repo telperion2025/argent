@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Account and transaction operations (repository layer)."""
 
 from __future__ import annotations

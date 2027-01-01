@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Report queries: spending by category, monthly cash flow, net worth series."""
 
 from __future__ import annotations

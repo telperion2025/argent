@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Database layer: schema creation and connection management.
 
 Money is stored as integer cents in SQLite to avoid floating-point errors.

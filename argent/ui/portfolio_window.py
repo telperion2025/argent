@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Portfolio window: holdings with cost basis, market value and gain/loss,
 price update (manual or CSV) and a price history chart per security."""
 

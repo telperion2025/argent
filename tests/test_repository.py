@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Repository tests: balances, transfers, import dedup, net worth, deletes."""
 
 from argent.core.repository import Repository

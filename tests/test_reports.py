@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Report tests: spending, cash flow, net worth series."""
 
 from argent.core.reports import Reports

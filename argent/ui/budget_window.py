@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Budget window: monthly budget grid with Budgeted / Actual / Variance columns,
 Money-style. Budget cells are editable directly in the grid.
 """

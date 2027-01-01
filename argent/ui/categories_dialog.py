@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Category manager dialog: add, rename and delete categories."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Bills and deposits: recurring monthly items with due dates and posting."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Budget operations: monthly budget per category, actuals and variance."""
 
 from __future__ import annotations

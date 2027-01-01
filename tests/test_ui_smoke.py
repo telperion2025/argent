@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Andrew Christison. MIT licence, see LICENSE.
 """Offscreen Qt smoke tests.
 
 These run ONLY where PySide6 is installed (CI does; the sandbox cannot).
